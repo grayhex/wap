@@ -16,19 +16,28 @@
 {% if results %}<details open><summary>Отчёт · {{results|length}}</summary>
 <div class="report">{% for r in results %}<div>{{r}}</div>{% endfor %}</div></details>{% endif %}</section>
 {% macro quick(op,i,label) %}<form method="post">{{action(op,i)}}<button class="sub">{{label}}</button></form>{% endmacro %}
-<section class="manage"><details><summary>Категории</summary>
+<section class="manage">
+<details id="books"><summary>Книги · {{stats.books}}</summary>
+<form method="post" enctype="multipart/form-data">{{action('books')}}
+<label>До 12 книг по 4 МиБ · TXT (UTF-8, Windows-1251) или FB2<input name="books" type="file" accept=".txt,.fb2" multiple required></label>
+<button>Загрузить книги</button></form>
+{% for b in books_list %}<div><a href="{{u('/book/'~b.id)}}">Читать</a><form method="post">{{action('book',b.id)}}<input name="title" value="{{b.title}}" maxlength="70" required><input name="author" value="{{b.author}}" placeholder="Автор" maxlength="60"><button>Сохранить</button></form>{{quick('unbook',b.id,'Удалить книгу')}}</div>{% endfor %}
+</details>
+<details><summary>Ленты · {{channels|length}}</summary>
+{% for kind,name,doc,hidden in channels %}<div>{{name}} [{{doc['items']|length}}] · {{doc.updated}}{{' · сбой обновления' if doc.failed}}<form method="post">{{action('toggle')}}<input type="hidden" name="kind" value="{{kind}}"><button>{{'Показать' if hidden else 'Скрыть'}}</button></form></div>{% endfor %}
+</details><details><summary>Категории · {{cats|length}}</summary>
 <form method="post">{{action('category')}}<input name="name" required placeholder="Новая категория"><button>Добавить</button></form>
 {% for c in cats %}<div><form method="post">{{action('rename',c.id)}}<input name="name" value="{{c.name}}" required><button>Сохранить</button></form>{% if not c.n and c.id>8 %}{{quick('drop',c.id,'Удалить')}}{% endif %}</div>{% endfor %}</details>
-<details {{'open' if start}}><summary>Библиотека · {{count}}</summary>
+<details {{'open' if start}}><summary>Файлы · {{count}}</summary>
 {% if start %}<a href="{{u('/admin',p=start-24)}}">← Назад</a>{% endif %}
 {% if start+24<count %}<a href="{{u('/admin',p=start+24)}}">Дальше →</a>{% endif %}
 {% for f in library %}<div>{{thumb(f)}}<form method="post">{{action('edit',f.id)}}<input required name="title" value="{{f.title}}"><input name="body" placeholder="Описание" value="{{f.body}}">{{select('cat',f.cat)}}<button>Сохранить</button></form>{{quick('unpublish',f.id,'Снять')}}</div>{% endfor %}</details>
-<details><summary>Пользователи</summary>{% for m in members %}<div>{{m.name}}{{quick('block',m.id,'Разблокировать' if m.blocked else 'Заблокировать')}}</div>{% else %}Нет участников{% endfor %}</details>
-<details><summary>Модерация</summary>{% for p in posts %}<div>{{p.room}} · {{p.name}} — {{p.text}}{{quick('remove',p.id,'Удалить')}}</div>{% else %}Нет сообщений{% endfor %}</details>
-<details><summary>Журнал</summary>
+<details><summary>Пользователи · {{stats.users}}</summary>{% for m in members %}<div>{{m.name}}{{quick('block',m.id,'Разблокировать' if m.blocked else 'Заблокировать')}}</div>{% else %}Нет участников{% endfor %}</details>
+<details><summary>Модерация · {{stats.posts}}</summary>{% for p in posts %}<div>{{p.room}} · {{p.name}} — {{p.text}}{{quick('remove',p.id,'Удалить')}}</div>{% else %}Нет сообщений{% endfor %}</details>
+<details><summary>Журнал · {{stats.articles}}</summary>
 <form method="post">{{action('article')}}<input name="tag" placeholder="Рубрика" required maxlength="24"><input name="title" placeholder="Заголовок" required maxlength="62"><textarea name="body" placeholder="Текст" required maxlength="5000"></textarea><button>Опубликовать</button></form>
-{% for a in articles %}<div>{{a.title}}{{quick('discard',a.id,'Удалить')}}</div>{% endfor %}</details>
-<details><summary>Каталог ссылок</summary>
+{% for a in articles %}<div><a href="{{u('/read/'~a.id)}}">Читать</a><form method="post">{{action('revise',a.id)}}<input required name="tag" maxlength="24" value="{{a.tag}}"><input name="title" maxlength="62" value="{{a.title}}" required><textarea name="body" maxlength="5000" required>{{a.body}}</textarea><button>Сохранить</button></form>{{quick('discard' ,a.id,'Удалить')}}</div>{% endfor %}</details>
+<details><summary>Каталог ссылок · {{stats.links}}</summary>
 <form method="post">{{action('site')}}<input name="section" placeholder="Раздел" required maxlength="24"><input name="label" placeholder="Подпись" required maxlength="48"><input type="url" name="href" required placeholder="https://" maxlength="120"><button>Добавить</button></form>
 {% for a in directory %}<div><a href="{{a.href}}">{{a.section}} · {{a.label}}</a>{{quick('unlink',a.id,'Удалить')}}</div>{% endfor %}</details>
 </section>

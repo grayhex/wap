@@ -22,11 +22,25 @@ from flask import (
     session,
 )
 from markupsafe import escape
+from PIL import Image, ImageOps
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from catalog import ARTICLES, CATS, MIME, MODELS, ROOT, SEED, SITES, add, metadata
+import books
+import feeds
+from catalog import (
+    ARTICLES,
+    CATS,
+    MIME,
+    MODELS,
+    ROOT,
+    SEED,
+    SITES,
+    add,
+    metadata,
+    refresh_seed_brand,
+)
 from logos import ota
 from uploads import import_files
 from workshop import TOOLS, draw, encode, latin, sms
@@ -63,6 +77,13 @@ def init():
   create table if not exists tickets(hash primary key,user references users,expiry integer,kind);
   create table if not exists attempts(ip,at);
   create table if not exists articles(id integer primary key autoincrement,tag,title,body);
+  create table if not exists books(id integer primary key autoincrement,title text,author text,hash text unique);
+  create table if not exists pages(book integer references books on delete cascade,num integer,body text,primary key(book,num)) without rowid;
+  create table if not exists favorites(owner integer references users on delete cascade, kind text, target integer, pos integer default 0, unique(owner,kind,target));
+  create table if not exists messages(id integer primary key,sender integer references users on delete cascade,recipient integer references users on delete cascade,body text,created default current_timestamp,seen integer default 0);
+  create index if not exists inbox on messages(recipient,sender,id);
+  create index if not exists outbox on messages(sender,recipient,id);
+  create table if not exists hidden_feeds(kind text primary key);
   create table if not exists links(id integer primary key autoincrement,section,label,href unique);
   """)
         db.execute("begin immediate")
@@ -103,6 +124,9 @@ def init():
                     (label, href),
                 )
             db.execute("pragma user_version=4")
+        if db.execute("pragma user_version").fetchone()[0] < 6:
+            refresh_seed_brand(db)
+            db.execute("pragma user_version=6")
 
 
 init()
@@ -128,6 +152,8 @@ def url(path="/", **kw):
     params = {"v": g.v}
     if g.v == "x" and request.args.get("view") == "1":
         params["view"] = "1"
+    if g.v != "h" and request.args.get("lite") == "1":
+        params["lite"] = 1
     if g.ticket:
         params["s"] = g.ticket
     return path + "?" + urlencode(params | kw)
@@ -173,7 +199,8 @@ def before():
             "w"
             if "me45" in ua
             or (
-                "vnd.wap.wml" in request.headers.get("Accept", "")
+                "k790" not in ua
+                and "vnd.wap.wml" in request.headers.get("Accept", "")
                 and "xhtml" not in request.headers.get("Accept", "")
             )
             else "x"
@@ -181,7 +208,11 @@ def before():
             else "h"
         )
     g.safe = request.is_secure or not os.getenv("DOMAIN")
-    if not g.safe and g.v == "h" and request.endpoint in ("download", "preview"):
+    if (
+        not g.safe
+        and g.v == "h"
+        and request.endpoint in ("download", "preview", "picture")
+    ):
         g.v = "x"
     if not g.safe and g.v == "h":
         if request.method != "GET":
@@ -199,6 +230,14 @@ def before():
             uid = t[0]
             g.ticket = request.args["s"]
     g.user = one("select * from users where id=? and not blocked", uid)
+    g.unread = (
+        one(
+            "select count(*) from messages join users on sender=users.id where recipient=? and not seen and not blocked",
+            uid,
+        )[0]
+        if g.user
+        else 0
+    )
     g.admin = g.safe and g.v == "h" and session.get("admin") and not g.ticket
     g.csrf = g.ticket or (
         session.setdefault("csrf", secrets.token_urlsafe(16)) if g.v == "h" else ""
@@ -237,8 +276,10 @@ def after(r):
             "Cache-Control": "private, no-store",
         }
     )
-    if request.path == "/static/wap.wbmp" and r.status_code == 200:
+    if request.path.endswith(".wbmp") and r.status_code == 200:
         r.content_type = "image/vnd.wap.wbmp"
+    if request.endpoint in ("static", "preview", "picture") and r.status_code == 200:
+        r.headers["Cache-Control"] = "public, max-age=86400"
     if getattr(g, "v", "") == "x":
         r.headers["Content-Security-Policy"] += "; style-src 'unsafe-inline'"
     return r
@@ -288,6 +329,28 @@ def page(title, rows=(), note="", form=None, **data):
         if start + 260 < len(note):
             rows = [("Дальше", url(request.path, part=p + 1)), *rows]
         note = note[start : start + 260]
+    if g.v == "x":
+        if request.path == "/tools":
+            data["icons"] = [6, 4, 2, 7, 5, 12]
+        elif request.path == "/feeds":
+            data["icons"] = [
+                {"weather": 5, "news": 6, "stars": 7, "jokes": 10}[kind]
+                for kind, _, _ in streams()
+            ]
+        elif request.path == "/files" and not data.get("catalog"):
+            data["icons"] = [14] + [
+                c["id"] if c["id"] <= 8 else 5
+                for c in categories()[offset() : offset() + 16]
+            ]
+        elif request.path == "/community":
+            data["icons"] = [9, 10, 6, 11]
+        elif data.get("catalog"):
+            data["thumbs"] = {
+                url("/f/" + str(f["id"])): f["id"]
+                for f in data["files"]
+                if f["preview"]
+            }
+    data["graphics"] = request.args.get("lite") != "1"
     template = {"h": "page.html", "x": "mp.xml", "w": "wap.xml"}[g.v]
     return Response(
         render_template(template, title=title, rows=rows, note=note, form=form, **data),
@@ -312,27 +375,80 @@ def catrows(cats):
     return [(f"{c['name']} ({c['n']})", url("/files", c=c["id"])) for c in cats]
 
 
+def room_count(room):
+    return one(
+        "select count(*) from posts join users on users.id=author where room=? and not blocked",
+        room,
+    )[0]
+
+
+def community_menu():
+    return [
+        ("Форум", url("/forum"), room_count("/forum")),
+        ("Чат", url("/chat"), room_count("/chat")),
+        ("Гостевая", url("/guest"), room_count("/guest")),
+        (
+            "Люди",
+            url("/people"),
+            one("select count(*) from users where not blocked")[0],
+        ),
+    ]
+
+
+def counted(menu):
+    return [(f"{label} [{n}]", href) for label, href, n in menu]
+
+
+def streams():
+    hidden = {r[0] for r in sql("select kind from hidden_feeds")}
+    return [
+        (kind, source[0], len(feeds.cached(kind)["items"]))
+        for kind, source in feeds.SOURCES.items()
+        if kind not in hidden
+    ]
+
+
 @app.get("/")
 def home():
     cats = categories()
+    total = sum(c["n"] for c in cats)
+    counts = {
+        table: one("select count(*) from " + table)[0]
+        for table in ("articles", "books", "links")
+    }
+    channels = streams()
+    community = community_menu()
     links = [
-        ("Новости", url("/journal")),
-        ("Загрузки", url("/files")),
+        (f"Загрузки [{total}]", url("/files")),
         ("Новинки", url("/files", sort="new")),
         ("Поиск", url("/search")),
-        ("Сервисы", url("/tools")),
-        ("Форум", url("/forum")),
-        ("Чат", url("/chat")),
-        ("Люди", url("/people")),
-        ("Сайты", url("/sites")),
+        (f"Сервисы [{len(TOOLS)}]", url("/tools")),
+        (f"Книги [{counts['books']}]", url("/books")),
+        (f"Журнал [{counts['articles']}]", url("/journal")),
+        (f"Ленты [{sum(c[2] for c in channels)}]", url("/feeds")),
     ]
+    if g.v == "w":
+        posts = sum(n for _, _, n in community[:3])
+        links.append((f"Общение [{posts}]", url("/community")))
+    else:
+        links.extend(counted(community))
+    links.append((f"Сайты [{counts['links']}]", url("/sites")))
     return page(
-        "Сигнал",
+        "GPRS club",
         links,
         home=True,
+        icons=["get", "new", "find", "tools", "book", "news", "feed", "talk", "web"]
+        if g.v == "w"
+        else [],
+        counts=counts,
+        channels=channels,
+        total=total,
+        tools_count=len(TOOLS),
+        community=community,
+        phone_count=len(MODELS),
         latest=one("select id,title from articles order by id desc limit 1"),
         groups=sql(
-            "select min(id) i,section from links where section!='WAP-сайты' group by section order by i limit 4"
+            "select min(id) i,section,count(*) n from links where section!='WAP-сайты' group by section order by i limit 4"
         ).fetchall(),
         cats=cats,
     )
@@ -354,7 +470,8 @@ def more(rows, items, n, params):
 @app.get("/tools")
 def tools():
     return page(
-        "Мастерская", [(title, url("/tools/" + slug)) for slug, title in TOOLS.items()]
+        f"Мастерская [{len(TOOLS)}]",
+        [(title, url("/tools/" + slug)) for slug, title in TOOLS.items()],
     )
 
 
@@ -530,13 +647,16 @@ def folders():
         ):
             rows.append(
                 (
-                    item["ext"].upper() + " [" + str(item["n"]) + "]",
+                    ("MIDI" if item["ext"] == "mid" else item["ext"].upper())
+                    + " ["
+                    + str(item["n"])
+                    + "]",
                     url("/folders", c=c, ext=item["ext"]),
                 )
             )
     else:
         g.db.create_function("initial", 1, initial)
-        title += " / " + ext.upper()
+        title += " / " + ("MIDI" if ext == "mid" else ext.upper())
         for item in sql(
             "select initial(title) letter,count(*) n from files where cat=? and ext=? group by letter order by letter",
             c,
@@ -577,7 +697,10 @@ def files():
             "Загрузки",
             more(
                 [
-                    ("Все файлы", url("/files", all=1)),
+                    (
+                        f"Все файлы [{sum(c['n'] for c in cats)}]",
+                        url("/files", all=1),
+                    ),
                     *catrows(cats[offset() : offset() + n]),
                 ],
                 cats[offset() :],
@@ -645,8 +768,11 @@ def files():
     )
     if folder_url and g.v != "h":
         rows.insert(0, ("Папки А–Я", folder_url))
+    total = one(
+        "select count(*) from files where " + (" and ".join(cond) or "1"), *vals
+    )[0]
     return page(
-        title,
+        f"{title} [{total}]",
         more(rows, items, n, args or {"all": 1}),
         "" if items else "Ничего не найдено",
         catalog=True,
@@ -667,7 +793,10 @@ def detail(i):
     if f["ext"] == "wbmp" and f["size"] == "72x14":
         links.append(("Nokia OTA · OTB", "/d/" + str(i) + ".otb"))
     if f["ext"] == "wbmp":
-        links.append(("Посмотреть", url("/mono/" + str(i))))
+        links.append(("На весь экран", url("/mono/" + str(i))))
+    elif f["preview"] and g.v == "w":
+        links.append(("WBMP для ME45", f"/pic/{i}.wbmp"))
+    links += star_link("file", i)
     return page(
         f["title"],
         links,
@@ -691,7 +820,23 @@ def detail(i):
 @app.get("/mono/<int:i>")
 def mono(i):
     need("select id from files where id=? and ext='wbmp'", i)
-    return page("WBMP", mono=i)
+    return page("WBMP", [("К файлу", url("/f/" + str(i)))], mono=i)
+
+
+@app.get("/pic/<int:i>.wbmp")
+def picture(i):
+    f = need("select hash,ext from files where id=? and preview", i)
+    if f["ext"] == "wbmp":
+        raw = (ROOT / f["hash"]).read_bytes()
+        if raw[2] <= 96 and raw[3] <= 54:
+            return Response(raw, content_type=MIME["wbmp"])
+    with Image.open(ROOT / (f["hash"] + ".png")) as img:
+        img.thumbnail((96, 54), Image.Resampling.LANCZOS)
+        # One clean contour is easier to distinguish on a small LCD than scattered dots.
+        mono = ImageOps.autocontrast(img.convert("L"), cutoff=2).convert(
+            "1", dither=Image.Dither.NONE
+        )
+        return Response(encode(mono, "wbmp"), content_type=MIME["wbmp"])
 
 
 @app.get("/preview/<int:i>")
@@ -739,7 +884,7 @@ def download(i, ext):
         download_name=(
             re.sub(r"[^\w .-]", "_", f["title"])[:50] + "." + ext
             if ext in ("mid", "mp3", "mmf", "3gp")
-            else f"signal-{i}." + ext
+            else f"gprs-club-{i}." + ext
         ),
         as_attachment=ext != "wbmp",
     )
@@ -754,7 +899,7 @@ def journal():
         offset(),
     ).fetchall()
     return page(
-        "Журнал",
+        f"Журнал [{one('select count(*) from articles')[0]}]",
         more(
             [(a["title"], url("/read/" + str(a["id"]))) for a in items[:n]],
             items,
@@ -767,7 +912,7 @@ def journal():
 @app.get("/read/<int:i>")
 def read(i):
     a = need("select * from articles where id=?", i)
-    return page(a["title"], note=a["body"])
+    return page(a["title"], star_link("article", i), note=a["body"])
 
 
 @app.get("/sites")
@@ -783,7 +928,7 @@ def sites():
             for a in groups[offset() : offset() + n]
         ]
         return page(
-            "Каталог ссылок",
+            f"Каталог ссылок [{sum(a['n'] for a in groups)}]",
             more(rows, groups[offset() :], n, {}),
             "Программы у авторов. Для HTTPS на старом телефоне откройте ссылку с ПК. Сборку и лицензию сверяйте у источника.",
         )
@@ -795,7 +940,10 @@ def sites():
         offset(),
     ).fetchall()
     rows = more(items[:n], items, n, {"group": i})
-    return page(label, rows + [("К разделам", url("/sites"))], "Внешние ссылки")
+    n = one("select count(*) from links where section=?", label)[0]
+    return page(
+        f"{label} [{n}]", rows + [("К разделам", url("/sites"))], "Внешние ссылки"
+    )
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -803,6 +951,8 @@ def sites():
 def login():
     reg = request.path == "/register"
     if g.v != "h":
+        if reg:
+            abort(403)
         if request.method == "POST":
             t = sql(
                 "delete from tickets where hash=? and kind='pin' and expiry>? returning user",
@@ -815,7 +965,10 @@ def login():
             return page("Вход выполнен", [("Продолжить", url())])
         return page(
             "Вход",
-            note="Получите разовый код в веб-профиле. HTTP открыт. Сеанс 30 мин.",
+            rows=[
+                ("Регистрация (HTTPS)", app.jinja_env.globals["web"] + "/register?v=h")
+            ],
+            note="Разовый код в кабинете на ПК. HTTP открыт. Сеанс 30 мин.",
             form=("Войти", [("pin", "Код")], "/login"),
         )
     if request.method == "POST":
@@ -898,7 +1051,7 @@ def people():
         offset(),
     ).fetchall()
     return page(
-        "Люди",
+        f"Люди [{one('select count(*) from users where not blocked')[0]}]",
         more(
             [(u["name"], url("/user/" + str(u["id"]))) for u in people[:6]],
             people,
@@ -912,18 +1065,11 @@ def people():
 @app.get("/community")
 def community():
     return page(
-        "Общение",
-        [
-            (a, url(b))
-            for a, b in [
-                ("Форум", "/forum"),
-                ("Чат", "/chat"),
-                ("Участники", "/people"),
-            ]
-        ],
+        "Общение", counted(community_menu()), icons=["talk", "talk", "book", "users"]
     )
 
 
+@app.route("/guest", methods=["GET", "POST"])
 @app.route("/forum", methods=["GET", "POST"])
 @app.route("/chat", methods=["GET", "POST"])
 @app.route("/topic/<int:i>", methods=["GET", "POST"])
@@ -932,9 +1078,12 @@ def board(i=None):
     room = request.path
     own = False
     intro = ""
-    title = "Форум" if room == "/forum" else "Чат"
+    title = {"/forum": "Форум", "/chat": "Чат", "/guest": "Гостевая клуба"}.get(room)
     if room.startswith("/topic"):
-        title = need("select text from posts where id=? and room='/forum'", i)[0]
+        title = need(
+            "select text from posts join users on users.id=author where not blocked and posts.id=? and room='/forum'",
+            i,
+        )[0]
     if room.startswith("/user"):
         person = need("select name,bio,phone from users where id=? and not blocked", i)
         title = person["name"] + " · Гостевая"
@@ -959,6 +1108,10 @@ def board(i=None):
         offset(),
     ).fetchall()
     rows = []
+    if own:
+        rows.append(("Мой кабинет", url("/account")))
+    elif g.user and room.startswith("/user"):
+        rows.append(("Личное сообщение", url("/mail/" + str(i))))
     for p in posts[:n]:
         target = (
             "/topic/" + str(p["id"])
@@ -966,7 +1119,15 @@ def board(i=None):
             else "/user/" + str(p["author"])
         )
         rows.append(
-            (p["name"] + " · " + p["created"][5:16] + " — " + p["text"], url(target))
+            (
+                p["name"]
+                + " · "
+                + p["created"][5:16]
+                + " — "
+                + p["text"]
+                + (f" [{room_count(target)}]" if room == "/forum" else ""),
+                url(target),
+            )
         )
     form = (
         (
@@ -982,11 +1143,315 @@ def board(i=None):
     if room == "/chat":
         rows.append(("Обновить", url(room)))
     return page(
-        title,
+        f"{title} [{room_count(room)}]",
         more(rows, posts, n, {}),
         intro or ("" if posts else "Пока нет записей"),
         form,
         own=own,
+    )
+
+
+@app.get("/feeds")
+def feed_menu():
+    return page(
+        "Ленты",
+        [(f"{name} [{n}]", url("/feeds/" + kind)) for kind, name, n in streams()],
+    )
+
+
+@app.get("/feeds/<kind>")
+@app.get("/feeds/<kind>/<int:i>")
+def feed(kind, i=None):
+    if kind not in feeds.SOURCES or one(
+        "select 1 from hidden_feeds where kind=?", kind
+    ):
+        abort(404)
+    name, source, _ = feeds.SOURCES[kind]
+    doc = feeds.cached(kind)
+    items = doc["items"]
+    path = "/feeds/" + kind
+    if i is not None:
+        if i >= len(items):
+            abort(404)
+        title, body, link = items[i]
+        rows = [(source, link), (name, url(path))]
+        if i + 1 < len(items):
+            rows.insert(0, ("Следующая запись", url(path + "/" + str(i + 1))))
+        return page(title[:70], rows, body)
+    n = 3 if g.v == "w" else 15
+    rows = [
+        (t[:68] if g.v == "w" else t, url(path + "/" + str(j)))
+        for j, (t, *_) in enumerate(items[offset() : offset() + n], offset())
+    ]
+    status = " · архив" if doc["failed"] else ""
+    return page(
+        f"{name} [{len(items)}]",
+        more(rows, items[offset() :], n, {}) + [("Все ленты", url("/feeds"))],
+        source + " · " + doc["updated"] + status,
+    )
+
+
+def member():
+    if not g.user:
+        abort(403)
+    return g.user["id"]
+
+
+TARGETS = {
+    "book": ("books", "/book/"),
+    "file": ("files", "/f/"),
+    "article": ("articles", "/read/"),
+}
+
+
+def star_link(kind, i):
+    if not g.user:
+        return []
+    saved = one(
+        "select 1 from favorites where owner=? and kind=? and target=?",
+        member(),
+        kind,
+        i,
+    )
+    return [("Из избранного" if saved else "В избранное", url(f"/star/{kind}/{i}"))]
+
+
+@app.route("/star/<kind>/<int:i>", methods=["GET", "POST"])
+def star(kind, i):
+    uid = member()
+    if kind not in TARGETS:
+        abort(404)
+    table, path = TARGETS[kind]
+    title = need("select title from " + table + " where id=?", i)[0]
+    args = (uid, kind, i)
+    if request.method == "POST":
+        if not sql(
+            "delete from favorites where owner=? and kind=? and target=?", *args
+        ).rowcount:
+            sql("insert into favorites(owner,kind,target) values(?,?,?)", *args)
+        return jump("/favorites")
+    return page(
+        "Избранное",
+        [("Назад", url(path + str(i)))],
+        title,
+        (star_link(kind, i)[0][0], [], request.path),
+    )
+
+
+@app.get("/account")
+def account():
+    uid = member()
+    n = one("select count(*) from favorites where owner=?", uid)[0]
+    total = one(
+        "select count(*) from messages where sender=? or recipient=?", uid, uid
+    )[0]
+    return page(
+        "Мой кабинет",
+        [
+            (f"Письма [{total}] +{g.unread}", url("/mail")),
+            (f"Избранное [{n}]", url("/favorites")),
+            (
+                f"Моя гостевая [{room_count('/user/' + str(uid))}]",
+                url("/user/" + str(uid)),
+            ),
+            ("Заметка", url("/tools/memo")),
+            ("Участники", url("/people")),
+        ],
+        g.user["name"],
+        own=True,
+    )
+
+
+@app.get("/favorites")
+def favorites():
+    uid = member()
+    n = 4 if g.v == "w" else 20
+    saved = sql(
+        "select kind,target,pos from favorites where owner=? order by rowid desc limit ? offset ?",
+        uid,
+        n + 1,
+        offset(),
+    ).fetchall()
+    rows = []
+    for kind, i, pos in saved[:n]:
+        table, path = TARGETS[kind]
+        title = need("select title from " + table + " where id=?", i)[0]
+        rows.append((title[:55], url(path + str(i), **({"pos": pos} if pos else {}))))
+    return page(
+        "Избранное",
+        more(rows, saved, n, {}) + [("Кабинет", url("/account"))],
+        "" if saved else "Добавляйте книги, статьи и файлы со страницы материала.",
+    )
+
+
+@app.get("/mail")
+def mail():
+    uid = member()
+    n = 4 if g.v == "w" else 15
+    contacts = sql(
+        """
+        select users.id,name,count(*) total,sum(recipient=? and not seen) unread
+        from messages join users on users.id=case when sender=? then recipient else sender end
+        where (sender=? or recipient=?) and not blocked group by users.id
+        order by max(messages.id) desc limit ? offset ?
+    """,
+        uid,
+        uid,
+        uid,
+        uid,
+        n + 1,
+        offset(),
+    ).fetchall()
+    rows = [
+        (f"{name} [{total}] +{unread}", url("/mail/" + str(i)))
+        for i, name, total, unread in contacts[:n]
+    ]
+    return page(
+        f"Письма · новых {g.unread}",
+        more(rows, contacts, n, {})
+        + [("Написать участнику", url("/people")), ("Кабинет", url("/account"))],
+        "" if contacts else "Писем пока нет",
+    )
+
+
+@app.route("/mail/<int:i>", methods=["GET", "POST"])
+def conversation(i):
+    uid = member()
+    if i == uid:
+        abort(400)
+    name = need("select name from users where id=? and not blocked", i)[0]
+    if request.method == "POST":
+        sql(
+            "insert into messages(sender,recipient,body) values(?,?,?)",
+            uid,
+            i,
+            value("msg", 120),
+        )
+        return jump(request.path)
+    n = 1 if g.v == "w" else 10
+    messages = sql(
+        """select id,sender,body,created,seen from messages
+        where (sender=? and recipient=?) or (sender=? and recipient=?)
+        order by id desc limit ? offset ?""",
+        uid,
+        i,
+        i,
+        uid,
+        n + 1,
+        offset(),
+    ).fetchall()
+    rows = []
+    for mid, sender, body, created, seen in messages[:n]:
+        if sender == i and not seen:
+            sql("update messages set seen=1 where id=? and recipient=?", mid, uid)
+            g.unread -= 1
+        rows.append(
+            (
+                ("Я" if sender == uid else name) + " · " + created[5:16] + " — " + body,
+                url("/user/" + str(sender)),
+            )
+        )
+    return page(
+        "Лично · " + name,
+        more(rows, messages, n, {}) + [("К письмам", url("/mail"))],
+        "" if g.safe else "HTTP открыт!",
+        ("Отправить", [("msg", "Письмо")], request.path),
+    )
+
+
+@app.get("/books")
+def library():
+    q = request.args.get("q", "").strip()[:32]
+    g.db.create_function("fold", 1, str.casefold)
+    where = " from books where instr(fold(title||' '||author),?)"
+    total = one("select count(*)" + where, q.casefold())[0]
+    n = 3 if g.v == "w" else 16
+    items = sql(
+        "select id,title,author"
+        + where
+        + " order by fold(author),fold(title),id limit ? offset ?",
+        q.casefold(),
+        n + 1,
+        offset(),
+    ).fetchall()
+    rows = [
+        (
+            (" · ".join(filter(None, [title, author])))[: 65 if g.v == "w" else 135],
+            url("/book/" + str(i)),
+        )
+        for i, title, author in items[:n]
+    ]
+    return page(
+        f"Библиотека [{total}]",
+        more(rows, items, n, {"q": q}) + ([("Все книги", url("/books"))] if q else []),
+        "" if items else "Ничего не найдено" if q else "Пока нет книг",
+        ("Найти", [("q", "Автор или название")], "/books"),
+        limit=32,
+    )
+
+
+@app.get("/book/<int:i>")
+def book(i):
+    title, author = need("select title,author from books where id=?", i)
+    length = one("select count(*) from pages where book=?", i)[0]
+    step = {"w": 1, "x": 4, "h": 10}[g.v]
+    pos = request.args.get("pos", 0, int)
+    if pos < 0 or pos >= length:
+        abort(404)
+    body = "".join(
+        row[0]
+        for row in sql(
+            "select body from pages where book=? and num>=? order by num limit ?",
+            i,
+            pos,
+            step,
+        )
+    )
+    rows = []
+    if pos + step < length:
+        rows.append(("Дальше", url(request.path, pos=pos + step)))
+    if pos:
+        rows.append(("Назад", url(request.path, pos=max(0, pos - step))))
+    if g.user:
+        mark = one(
+            "select pos from favorites where owner=? and kind='book' and target=?",
+            member(),
+            i,
+        )
+        if mark and mark[0] != pos:
+            rows.append(("К закладке", url(request.path, pos=mark[0])))
+        rows.append(("Заложить", url(f"/mark/{i}/{pos}")))
+        if mark:
+            rows += star_link("book", i)
+    rows.append(("Библиотека", url("/books")))
+    caption = title + (" · " + author if not pos and author else "")
+    return page(
+        f"{caption[:28] if g.v == 'w' else caption} [{pos + 1}/{length}]",
+        rows,
+        body,
+        reader=True,
+    )
+
+
+@app.route("/mark/<int:i>/<int:pos>", methods=["GET", "POST"])
+def mark(i, pos):
+    uid = member()
+    need("select 1 from pages where book=? and num=?", i, pos)
+    back = url("/book/" + str(i), pos=pos)
+    if request.method == "POST":
+        sql(
+            """insert into favorites(owner,kind,target,pos) values(?,'book',?,?)
+            on conflict(owner,kind,target) do update set pos=excluded.pos""",
+            uid,
+            i,
+            pos,
+        )
+        return redirect(back, 303)
+    return page(
+        "Закладка",
+        [("Назад", back)],
+        f"Сохранить в избранном с позиции {pos + 1}?",
+        ("Сохранить", [], request.path),
     )
 
 
@@ -1014,6 +1479,32 @@ def admin():
                 need("select id from categories where id=?", i)
             results = import_files(
                 g.db, request.files.getlist("files"), i, request.form.get("profile", "")
+            )
+        elif op == "books":
+            results = books.publish(g.db, request.files.getlist("books"))
+        elif op == "book":
+            sql(
+                "update books set title=?,author=? where id=?",
+                value("title", 70),
+                request.form.get("author", "").strip()[:60],
+                i,
+            )
+        elif op == "unbook":
+            sql("delete from books where id=?", i)
+            sql("delete from favorites where kind='book' and target=?", i)
+        elif op == "toggle":
+            kind = value("kind")
+            if kind not in feeds.SOURCES:
+                abort(400)
+            if not sql("delete from hidden_feeds where kind=?", kind).rowcount:
+                sql("insert into hidden_feeds values(?)", kind)
+        elif op == "revise":
+            sql(
+                "update articles set tag=?,title=?,body=? where id=?",
+                value("tag", 24),
+                value("title", 62),
+                value("body", 5000),
+                i,
             )
         elif op in ["category", "rename"]:
             try:
@@ -1055,6 +1546,7 @@ def admin():
             sql("delete from links where id=?", i)
         elif op == "discard":
             sql("delete from articles where id=?", i)
+            sql("delete from favorites where kind='article' and target=?", i)
         elif op == "block":
             sql("update users set blocked=1-blocked where id=?", i)
             sql("delete from tickets where user=?", i)
@@ -1062,6 +1554,7 @@ def admin():
             sql("delete from posts where room='/topic/'||? or id=?", i, i)
         elif op == "unpublish":
             sql("delete from files where id=?", i)
+            sql("delete from favorites where kind='file' and target=?", i)
         elif op == "edit":
             c = request.form.get("cat", type=int)
             need("select id from categories where id=?", c)
@@ -1074,12 +1567,26 @@ def admin():
             )
         else:
             abort(400)
-        if op != "upload":
+        if op not in ("upload", "books"):
             return redirect(url("/admin", p=offset()), 303)
     return page(
         "Управление",
         admin_panel=True,
-        articles=sql("select id,title from articles order by id desc"),
+        stats={
+            t: one("select count(*) from " + t)[0]
+            for t in ("users", "posts", "articles", "links", "books")
+        },
+        books_list=sql("select id,title,author from books order by id desc"),
+        channels=[
+            (
+                k,
+                v[0],
+                feeds.cached(k),
+                one("select 1 from hidden_feeds where kind=?", k),
+            )
+            for k, v in feeds.SOURCES.items()
+        ],
+        articles=sql("select * from articles order by id desc"),
         directory=sql("select * from links order by section"),
         results=results,
         cats=categories(),

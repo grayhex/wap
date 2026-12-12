@@ -10,7 +10,19 @@ def probe(domain, gateway):
         for tid, path in enumerate(
             [
                 "/?v=w",
+                "/community?v=w",
+                "/static/wap.wbmp",
+                "/static/get.wbmp",
+                "/pic/12.wbmp",
                 "/search?v=w",
+                "/f/12?v=w",
+                "/guest?v=w",
+                "/books?v=w",
+                "/feeds?v=w",
+                "/feeds/weather?v=w",
+                "/feeds/news?v=w",
+                "/feeds/stars?v=w",
+                "/feeds/jokes?v=w",
                 "/sites?v=w",
                 "/files?v=w",
                 "/chat?v=w",
@@ -28,14 +40,28 @@ def probe(domain, gateway):
             url = ("http://" + domain + path).encode()
             if len(url) > 127:
                 raise ValueError("Use a shorter domain for this probe")
-            sock.sendto(bytes([tid, 64, len(url)]) + url + b"\x80\x94", (gateway, 9200))
+            image = path.endswith(".wbmp")
+            accept = b"\x80\xa1" if image else b"\x80\x94"
+            sock.sendto(bytes([tid, 64, len(url)]) + url + accept, (gateway, 9200))
             data = sock.recv(8192)
             print(path, len(data))
-            assert (
-                data[:3] == bytes([tid, 4, 32])
-                and b"Signal" in data
-                and b"<wml>" not in data
-            )
+            assert data[:3] == bytes([tid, 4, 32])
+            if image:
+                # Decode the WSP uintvar header length before inspecting the WBMP payload.
+                length = 0
+                pos = 3
+                while True:
+                    byte = data[pos]
+                    length = length * 128 + (byte & 127)
+                    pos += 1
+                    if byte < 128:
+                        break
+                body = data[pos + length :]
+                assert body[:2] == bytes(2)
+                assert 0 < body[2] <= 96 and 0 < body[3] <= 54
+                assert len(body) == 4 + (body[2] + 7) // 8 * body[3]
+            else:
+                assert b"GPRS club" in data and b"<wml>" not in data
             assert len(data) <= 1400, "WSP reply over 1400 bytes"
 
 

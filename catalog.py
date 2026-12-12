@@ -57,9 +57,9 @@ SEED = [
     ),
     (5, "night.wbmp", "Ночь в эфире", "Монохромное изображение для WAP."),
     (4, "bell.mmf", "Перезвон · SMAF", "Четыре секунды, моно, 8 кГц."),
-    (4, "bell.mp3", "Перезвон · MP3", "Короткий сигнал для входящего сообщения."),
+    (4, "bell.mp3", "Перезвон · MP3", "Мелодия входящего сообщения."),
     (8, "air.3gp", "Эфир", "Огни ретранслятора. H.263, без звука."),
-    (6, "signal.thm", "Сумерки · SE", "Экспериментальная тема Sony Ericsson 4.5."),
+    (6, "gprs-club.thm", "Сумерки · SE", "Экспериментальная тема Sony Ericsson 4.5."),
     (5, "fog.jpg", "Серебряный туман", "Чёрно-белый пейзаж для экрана 176x220."),
     (2, "Counter.jar", "Счётчик", "Плюс один по нажатию. Reset сбрасывает результат."),
     (7, "radio.gif", "Маяк", "Анимация с падающей звездой."),
@@ -269,3 +269,30 @@ def add(db, cat, name, raw, title="", body="", root=ROOT):
     if pic:
         (root / (digest + ".png")).write_bytes(pic)
     return "Добавлено · " + title[:70]
+
+
+def refresh_seed_brand(db):
+    # Only replace unmodified bundled binaries. Keep existing ids, titles and statistics.
+    for name, old in {
+        "Counter.jar": "20ad117af01fa74ab59a291ab7725c353c6490a1eea1a4000aebe52e07e7f207",
+        "Guess.jar": "a0bcee52bf411ab86c6578c2b2f8207b9efba3d3e7a1afef2c69114b80e0b1c4",
+        "gprs-club.thm": "74535a2b920832ec0fae3e841b3c2a52d8e68781a03c9a81cbc5a2d7dbbbf8ae",
+    }.items():
+        if not db.execute("select 1 from files where hash=?", (old,)).fetchone():
+            continue
+        data = Path("seed", name).read_bytes()
+        new = hashlib.sha256(data).hexdigest()
+        _, info, _ = inspect(data, name.split(".")[-1])
+        (ROOT / new).write_bytes(data)
+        db.execute(
+            "update or ignore files set hash=?,bytes=?,info=? where hash=?",
+            (new, len(data), info, old),
+        )
+    db.execute(
+        "update files set body=? where body=? and hash=?",
+        (
+            "Мелодия входящего сообщения.",
+            "Короткий сигнал для входящего сообщения.",
+            hashlib.sha256(Path("seed/bell.mp3").read_bytes()).hexdigest(),
+        ),
+    )
