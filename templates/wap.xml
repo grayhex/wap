@@ -2,16 +2,17 @@
 <!DOCTYPE wml PUBLIC "-//WAPFORUM//DTD WML 1.1//EN" "http://www.wapforum.org/DTD/wml_1.1.xml">
 <wml><head><meta http-equiv="Cache-Control" content="no-cache"/></head>
 <card id="a" title="Signal"><p>
-{% if home %}-- Сигнал --{% else %}<b>{{title|xmltext}}</b>{% endif %}<br/>
+{% if home %}<img src="/static/wap.wbmp" alt="Сигнал"/><br/>Меню:{% else %}<b>{{title|xmltext}}</b>{% endif %}<br/>
 {% if note %}{{note|xmltext}}<br/>{% endif %}
+{% if generated %}<img src="{{generated}}" alt="Готово"/><br/>{% endif %}
 {% if mono %}<img src="/d/{{mono}}.wbmp" alt="WBMP"/><br/>{% endif %}
-{% for label,href in rows %}<a href="{{href}}">{{label|xmltext}}</a><br/>{% endfor %}
 {% if form %}
-{% for key,label in form[1] %}{{label}}<input name="{{key}}" maxlength="{{120 if key=='msg' else 32}}" emptyok="true"/><br/>{% endfor %}
+{% for key,label in form[1] %}{{label}}<input name="{{key}}" size="8" maxlength="{{limit or (120 if key=='msg' else 32)}}" emptyok="true"/><br/>{% endfor %}
 <anchor>{{form[0]}}<go href="{{u(form[2])}}" method="{{'get' if form[2]=='/files' else 'post'}}">
 <postfield name="v" value="w"/>{% if g.ticket %}<postfield name="s" value="{{g.ticket}}"/><postfield name="csrf" value="{{g.ticket}}"/>{% endif %}
 {% for key,label in form[1] %}<postfield name="{{key}}" value="$({{key}})"/>{% endfor %}
 </go></anchor><br/>{% endif %}
+{% for label,href in rows %}{% if home %}- {% endif %}<a href="{{href}}">{{label|xmltext}}</a><br/>{% endfor %}
 {% if not home %}<a href="{{u()}}">Домой</a>{% else %}
 {% if g.user %}<a href="{{u('/user/'~g.user.id)}}">Профиль</a> <anchor>Выход<go href="{{u('/logout')}}" method="post"><postfield name="csrf" value="{{g.csrf}}"/></go></anchor>{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}
 <br/><a href="/?v=x">XHTML</a> <a href="/?v=h">HTML</a>{% endif %}

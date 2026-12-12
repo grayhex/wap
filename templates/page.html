@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="ru" class="red"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}{% if not home %} — Сигнал{% endif %}</title>
 <link rel="stylesheet" href="/static/style.css"><script src="/static/main.js" defer></script></head>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{g.csrf}}">{% endmacro %}
@@ -13,10 +13,13 @@
 {% endmacro %}
 <body class="{{'admin' if request.path=='/admin'}}">
 <header>
-<a class="brand" href="{{u()}}"><img src="/static/signal.svg" alt="Сигнал" width="186" height="46"></a>
-<nav>
+{% if home %}<div class="welcome">ДОБРО ПОЖАЛОВАТЬ</div>{% endif %}
+<a class="brand" href="{{u()}}"><img src="/static/signal.svg" alt="Сигнал" width="154" height="119"></a>
+<nav><div>
 {% if g.admin %}<a href="{{u('/admin')}}">Управление</a>{% elif g.user %}<a href="{{u('/user/'~g.user.id)}}">{{g.user.name}}</a>{% else %}<a href="{{u('/login')}}">Вход</a> | <a href="{{u('/register')}}">Регистрация</a>{% endif %}
-<button id="theme">Тёмная тема</button>
+</div><div class="modes">
+<a href="/?v=w">WML</a> <a href="/?v=x&amp;view=1">XHTML</a> <a class="current" href="/?v=h">HTML</a>
+</div>
 </nav>
 </header>
 <main>
@@ -24,22 +27,33 @@
 <a class="entry" href="{{href}}"><i aria-hidden="true" class="i{{id}}"></i>{{name}}{% if count!=none %} <small>[{{count}}]</small>{% endif %}</a>
 {% endmacro %}
 {% if home %}
-<h2><a href="{{u('/files')}}">БЕСПЛАТНЫЕ ЗАГРУЗКИ</a></h2>
+<h2><i class="down" aria-hidden="true">↓</i><a href="{{u('/files')}}" title="БЕСПЛАТНЫЕ ЗАГРУЗКИ">ЗАГРУЗКИ</a></h2>
+<div class="downloads">
 {% for c in cats %}
 {{entry(c.id if c.id<=8 else 12,u('/files',c=c.id),c.name,c.n)}}
 {% endfor %}
-<h2>Сервисы</h2>
-{{entry(2,u('/search'),'Поиск и подбор по телефону')}}
+</div>
+<div class="shortcuts"><a href="{{u('/files',sort='new')}}">Новинки</a> | <a href="{{u('/files',sort='top')}}">Хиты</a> | <a href="{{u('/search')}}">Поиск</a> | <a href="{{u('/folders',c=4,ext='mid')}}">MIDI по алфавиту</a></div>
+<h2><i class="i2"></i><a href="{{u('/tools')}}">Сервисы</a></h2>
+{{entry(6,u('/tools/logo'),'Свой логотип 72×14')}}
+{{entry(4,u('/tools/sms'),'Счётчик SMS')}}
+{{entry(2,u('/tools/latin'),'Транслит')}}
+{{entry(7,u('/tools/qr'),'Генератор QR-кодов')}}
+{{entry(5,u('/tools/memo'),'Заметка с ПК')}}
+<h2><i class="i13"></i>Полезная информация</h2>
+{% if latest %}<div class="headline">» <a href="{{u('/read/'~latest.id)}}">{{latest.title}}</a></div>{% endif %}
+{{entry(12,u('/tools/phones'),'Каталог телефонов')}}
 {{entry(13,u('/sites'),'Каталог WAP-сайтов')}}
 {{entry(6,u('/journal'),'Новости и статьи')}}
-<h2>Общение</h2>
+<h2><i class="i9"></i>Общение</h2>
 {{entry(9,u('/forum'),'Форум')}}
 {{entry(10,u('/chat'),'Чат')}}
 {{entry(11,u('/people'),'Личные странички')}}
-<h2>Софт у авторов</h2>
+<h2><i class="i12"></i>Софт у авторов</h2>
 {% for a in groups %}{{entry(12,u('/sites',group=a.i),a.section)}}{% endfor %}
-{% elif catalog or request.path=='/search' %}
+{% elif catalog or (request.path=='/search' and not picker) %}
 <h1>{{title}}</h1>
+{% if folder_url %}<div class="strip"><a href="{{folder_url}}">Папки по формату и алфавиту</a></div>{% endif %}
 {% if catalog %}<details><summary>Поиск и подбор</summary>{% endif %}
 <form class="filter" action="/files">
 <input type="hidden" name="v" value="h">
@@ -53,7 +67,7 @@
 {% for f in files %}
 <div class="item">
 <a class="card" href="{{u('/f/'~f.id)}}">{% if f.preview %}{{thumb(f)}}{% endif %}{{f.title}}</a><br>
-<small>{% if f.size %}{{f.size}} / {% endif %}{{f.bytes}} Б</small>
+<small>{% if f.size %}{{f.size}} / {% endif %}{{f.bytes}} Б{% if f.downloads %} · ↓{{f.downloads}}{% endif %}</small>
 [<a href="/d/{{f.id}}.{{f.ext}}">{{f.ext|upper}}</a>]
 {% if f.size=='72x14' %}[<a href="/d/{{f.id}}.otb">OTB</a>]{% endif %}
 {% if f.ext=='jar' %}[<a href="/d/{{f.id}}.jad">JAD</a>]{% endif %}
@@ -63,16 +77,17 @@
 {% endif %}
 {% elif admin_panel %}{% include 'admin.html' %}
 {% else %}
-<section class="single"><h2>{{title}}</h2>
+<section class="single {{'alphabet' if alphabet}}"><h2>{{title}}</h2>
 {% if file %}{% if file.preview %}<img class="preview {{'operator' if file.size=='72x14'}}" alt="{{file.title}}" src="/preview/{{file.id}}">{% else %}{{thumb(file)}}{% endif %}
 {% if file.ext=='mp3' %}<audio controls src="/d/{{file.id}}.mp3"></audio>{% endif %}
 {% if file.ext=='mp4' %}<video controls src="/d/{{file.id}}.mp4"></video>{% endif %}
 {% endif %}
+{% if generated %}<img class="generated" src="{{generated}}" alt="Результат">{% endif %}
 {% if mono %}<img src="/preview/{{mono}}" alt="WBMP">{% endif %}
 {% if form %}<form class="stack" action="{{u(form[2])}}" method="post">{{csrf()}}
-{% for key,label in form[1] %}<label>{{label}}<input type="{{'password' if key=='pw' else 'text'}}" name="{{key}}" required maxlength="{{48 if key=='msg' and request.path=='/forum' else 120 if key=='msg' else 160}}"></label>{% endfor %}<button>{{form[0]}}</button></form>{% endif %}
+{% for key,label in form[1] %}<label>{{label}}<input type="{{'password' if key=='pw' else 'text'}}" name="{{key}}" required maxlength="{{limit or (48 if key=='msg' and request.path=='/forum' else 120 if key=='msg' else 160)}}"></label>{% endfor %}<button>{{form[0]}}</button></form>{% endif %}
 {% if request.path=="/chat" %}<div id="chat-feed">{{links()}}</div>{% else %}{{links()}}{% endif %}
-{% if own %}<details><summary>Настроить профиль</summary><form action="{{u('/profile')}}" method="post" class="stack">{{csrf()}}
+{% if own %}<a class="entry" href="{{u('/tools/memo')}}">Заметка для телефона</a><details><summary>Настроить профиль</summary><form action="{{u('/profile')}}" method="post" class="stack">{{csrf()}}
 <label>О себе<input name="bio" maxlength="80" value="{{g.user.bio}}"></label>
 <select name="phone" aria-label="Мой телефон"><option value="">Не указан</option>{% for m in models %}<option {{'selected' if g.user.phone==m}}>{{m}}</option>{% endfor %}</select>
 <button>Сохранить</button></form></details>
@@ -81,8 +96,15 @@
 {% endif %}
 </main>
 <footer>
+<div id="skins">Тема
+<button data-skin="blue">Море</button> |
+<button data-skin="green">Лето</button> |
+<button data-skin="red">Вишня</button> |
+<button data-skin="dark">Ночь</button>
+<br>Шрифт <button data-font="14">14</button> · <button data-font="16">16</button> · <button data-font="18">18</button>
+</div>
 
 {% if not home %}<a href="{{u()}}">На главную</a> | <a href="{{u('/files')}}">Загрузки</a><br>{% endif %}
-<a href="/?v=w">WAP 1.x</a> | <a href="/?v=x">WAP 2.0</a> | <a href="/">Авто</a><br>
+<a href="/?v=w">WAP 1.x</a> | <a href="/?v=x&amp;view=1">WAP 2.0</a> | <a href="/">Авто</a><br>
 </footer>
 </body></html>

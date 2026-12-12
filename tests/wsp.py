@@ -17,6 +17,11 @@ def probe(domain, gateway):
                 "/login?v=w",
                 "/journal?v=w",
                 "/people?v=w",
+                "/tools?v=w",
+                "/tools/phones?v=w",
+                "/tools/sms?v=w",
+                "/tools/logo?v=w",
+                "/folders?v=w&c=4&ext=mid",
             ],
             1,
         ):

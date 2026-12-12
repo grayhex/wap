@@ -1,20 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html PUBLIC "-//WAPFORUM//DTD XHTML Mobile 1.0//EN" "http://www.wapforum.org/DTD/xhtml-mobile10.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="ru"><head><title>{{title|xmltext}}</title>
-<style type="text/css">body{margin:2px;color:black;background:white;text-align:left}h1,div,p,form{padding:0;margin:0;font-size:small}h1{font-weight:bold;background:#106173;color:white}a{color:#064897;text-decoration:underline}input{max-width:95%}</style></head>
-<body><h1>-- {{title|xmltext}} --</h1>
-{% if home %}<p><a href="{{u('/files')}}">БЕСПЛАТНЫЕ ЗАГРУЗКИ</a></p>
-{% for c in cats %}<div><a href="{{u('/files',c=c.id)}}">{{c.name|xmltext}}</a> ({{c.n}})</div>{% endfor %}
-<p>----------</p>{% endif %}
+<style type="text/css">body{margin:3px;color:#000;background:#fff;font:small sans-serif}p,div,form{padding:0;margin:0}a{color:#003377;text-decoration:underline}img{border:0}input{font-size:small;max-width:95%}</style></head>
+<body>
+{% if home %}<p>-- Сигнал --<br/><img src="/static/wap.png" alt="WAP" width="56" height="11"/><br/>Меню:</p>
+{% else %}<p><b>{{title|xmltext}}</b></p>{% endif %}
 {% if file and file.preview %}<p><img width="80" src="/preview/{{file.id}}" alt="Фото"/></p>{% endif %}
+{% if generated %}<p><img src="{{generated}}" alt="Готово"/></p>{% endif %}
 {% if mono %}<p><img src="/d/{{mono}}.wbmp" alt="WBMP"/></p>{% endif %}
 {% if note %}<p>{{note|xmltext}}</p>{% endif %}
-{% for label,href in rows if not home or label!='Загрузки' %}<div><a href="{{href}}">{{label|xmltext}}</a></div>{% endfor %}
 {% if form %}<form action="{{u(form[2])}}" method="{{'get' if form[2]=='/files' else 'post'}}"><p>
-<input type="hidden" name="v" value="x"/>
+<input type="hidden" name="v" value="x"/>{% if request.args.view=='1' %}<input type="hidden" name="view" value="1"/>{% endif %}
 {% if g.ticket %}<input type="hidden" name="s" value="{{g.ticket}}"/><input type="hidden" name="csrf" value="{{g.ticket}}"/>{% endif %}
-{% for k,l in form[1] %}{{l}}<br/><input name="{{k}}" type="text" size="14"/><br/>{% endfor %}
+{% for k,l in form[1] %}{{l}}<br/><input name="{{k}}" type="text" size="11" maxlength="{{limit or 120}}"/><br/>{% endfor %}
 <input type="submit" value="{{form[0]}}"/></p></form>{% endif %}
-<p><a href="{{u()}}">Главная</a> · {% if g.user %}<a href="{{u('/user/'~g.user.id)}}">Профиль</a>{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}</p>
+{% for label,href in rows %}<div>- <a href="{{href}}">{{label|xmltext}}</a></div>{% endfor %}
+<p>--------<br/>{% if not home %}<a href="{{u()}}">Главная</a> · {% endif %}{% if g.user %}<a href="{{u('/user/'~g.user.id)}}">Профиль</a>{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}</p>
 {% if g.user %}<form action="{{u('/logout')}}" method="post"><p><input type="hidden" name="csrf" value="{{g.csrf}}"/><input type="submit" value="Выход"/></p></form>{% endif %}
+{% if home and not g.user %}<p><a href="{{web}}/register?v=h">Регистрация</a></p>{% endif %}
 <p><a href="/?v=w">WML</a> · <a href="/?v=h">HTML</a></p></body></html>

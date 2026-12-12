@@ -1,32 +1,67 @@
 const root = document.documentElement;
-const theme = document.querySelector("#theme");
-try {
-  root.classList.toggle("dark", localStorage.theme === "dark");
-} catch {}
-function label() {
-  theme.textContent = root.classList.contains("dark") ? "Светлая тема" : "Тёмная тема";
+function appearance(key, value) {
+  if (key === "skin") {
+    root.classList.remove("dark", "blue", "red", "green");
+    root.classList.add(value);
+  } else root.dataset.font = value;
+  for (const button of document.querySelectorAll("[data-" + key + "]")) {
+    if (button.tagName === "BUTTON")
+      button.setAttribute(
+        "aria-pressed",
+        String(button.dataset[key] === value),
+      );
+  }
 }
-label();
-theme.onclick = () => {
-  const dark = root.classList.toggle("dark");
-  label();
+for (const [key, fallback] of [
+  ["skin", "red"],
+  ["font", "16"],
+]) {
+  const choices = document.querySelectorAll("button[data-" + key + "]");
+  let value = fallback;
   try {
-    localStorage.theme = dark ? "dark" : "light";
+    value =
+      localStorage[key] ||
+      (key === "skin" && localStorage.theme === "dark" ? "dark" : fallback);
   } catch {}
-};
+  for (const button of choices) {
+    if (button.dataset[key] === value) appearance(key, value);
+    button.onclick = () => {
+      appearance(key, button.dataset[key]);
+      try {
+        localStorage[key] = button.dataset[key];
+      } catch {}
+    };
+  }
+}
 const drop = document.querySelector("#drop");
 if (drop) {
   const input = drop.querySelector("input");
   input.onchange = () => {
     const files = Array.from(input.files);
+    const profile = document.querySelector("#profile").value;
+    const special = files.some(
+      (f) =>
+        /\.zip$/i.test(f.name) ||
+        (profile && /\.(mp4|mov|avi|mkv|webm|3gp)$/i.test(f.name)),
+    );
+    const singleVideo =
+      special && files.length === 1 && !/\.zip$/i.test(files[0].name);
     const invalid =
-      files.some((f) => f.size > 8388608) ||
-      files.reduce((total, f) => total + f.size, 0) > 33554432 ||
+      (special && files.length !== 1) ||
+      (!special && files.some((f) => f.size > 8388608)) ||
+      files.reduce((total, f) => total + f.size, 0) >
+        (singleVideo ? 96 : 32) * 1048576 ||
       files.length > 50;
-    input.setCustomValidity(invalid ? "Уменьшите пакет" : "");
+    input.setCustomValidity(invalid ? "Проверьте размер и состав пакета" : "");
     document.querySelector("#status").textContent = invalid
-      ? "Лимит 50 файлов, 8 МБ каждый, 32 МБ суммарно"
+      ? "Проверьте лимиты. ZIP или ролик для 3GP загружаются отдельно."
       : files.map((f) => f.name).join(" · ");
+  };
+  document.querySelector("#profile").onchange = input.onchange;
+  input.form.onsubmit = () => {
+    const button = input.form.querySelector("button");
+    button.disabled = true;
+    button.textContent = "Обработка…";
   };
   drop.ondragover = (e) => {
     e.preventDefault();
