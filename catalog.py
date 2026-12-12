@@ -1,0 +1,261 @@
+"""Small, local, content-addressed file store. Only administrators can import."""
+
+import hashlib
+import io
+import os
+import struct
+import tarfile
+import zipfile
+from pathlib import Path
+
+from PIL import Image
+from werkzeug.exceptions import BadRequest
+
+ROOT = Path(os.getenv("DATA", "data"))
+CATS = [
+    "Java-игры",
+    "Приложения",
+    "Symbian",
+    "Мелодии",
+    "Обои",
+    "Темы",
+    "Анимации",
+    "Видео",
+]
+MIME = {
+    "jar": "application/java-archive",
+    "jad": "text/vnd.sun.j2me.app-descriptor",
+    "sis": "application/vnd.symbian.install",
+    "sisx": "x-epoc/x-sisx-app",
+    "mp3": "audio/mpeg",
+    "mid": "audio/midi",
+    "mmf": "application/vnd.smaf",
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "gif": "image/gif",
+    "wbmp": "image/vnd.wap.wbmp",
+    "thm": "application/vnd.eri.thm",
+    "mp4": "video/mp4",
+    "py": "application/octet-stream",
+}
+MIME["3gp"] = "video/3gpp"
+MODELS = {
+    "Nokia 3310": ("72x14", "otb"),
+    "Siemens ME45": ("96x54", "wbmp"),
+    "Sony Ericsson K790": ("240x320", "jar jad mid mp3 thm gif png jpg jpeg 3gp mp4"),
+    "Nokia 6300": ("240x320", "jar jad mid mp3 gif png jpg jpeg 3gp mp4"),
+    "Nokia N73": ("240x320", "jar jad mid mp3 gif png jpg jpeg 3gp mp4 sis sisx py"),
+    "Sony Ericsson K750": ("176x220", "jar jad mid mp3 gif png jpg jpeg 3gp"),
+}
+SEED = [
+    (
+        3,
+        "dice.py",
+        "Кубик D6 · PyS60",
+        "Бросок кости на S60 с установленным Python for S60.",
+    ),
+    (5, "night.wbmp", "Ночь в эфире", "Монохромное изображение для WAP."),
+    (4, "bell.mmf", "Перезвон · SMAF", "Четыре секунды, моно, 8 кГц."),
+    (4, "bell.mp3", "Перезвон · MP3", "Короткий сигнал для входящего сообщения."),
+    (8, "air.3gp", "Эфир", "Огни ретранслятора. H.263, без звука."),
+    (6, "signal.thm", "Сумерки · SE", "Экспериментальная тема Sony Ericsson 4.5."),
+    (5, "fog.jpg", "Серебряный туман", "Чёрно-белый пейзаж для экрана 176x220."),
+    (2, "Counter.jar", "Счётчик", "Плюс один по нажатию. Reset сбрасывает результат."),
+    (7, "radio.gif", "Маяк", "Анимация с падающей звездой."),
+    (4, "bell.mid", "Перезвон", "Колокольчики для полифонического звонка."),
+    (
+        1,
+        "Guess.jar",
+        "Угадай число",
+        "Загадано число от 1 до 99. Введите ответ и нажмите OK. Знак подскажет, куда двигаться.",
+    ),
+    (5, "dusk.png", "Закат над озером", "Пиксельный пейзаж для заставки телефона."),
+]
+ARTICLES = [
+    (
+        "Инструкция",
+        "Как запустить Java-игру с карты памяти",
+        "Скачайте JAR и перенесите его по Bluetooth или на карту. На K790 откройте «Диспетчер файлов» → «Прочее», выберите файл и папку «Игры». Если телефон просит дескриптор, откройте JAD прямо с телефона. Откажитесь от установки, если простая игра требует платных SMS.",
+    ),
+    (
+        "Памятка",
+        "Разрешение экрана и размер обоев",
+        "У K750 экран 176×220, у K790 — 240×320. Пропорции различаются. При переносе картинки с K790 на K750 сначала обрежьте её до 240×300 и только потом уменьшите до 176×220. Так круг останется кругом.",
+    ),
+    (
+        "Новости",
+        "Nokia 3210 вернулась через 25 лет",
+        "В мае 2024 года HMD выпустила обновлённую Nokia 3210 с 4G, USB-C и «Змейкой». В отличие от модели 1999 года, у неё цветной экран и камера. При выборе файлов сверяйте именно поколение устройства. Источник — страница Nokia 3210 на hmd.com.",
+    ),
+]
+SITES = [
+    ("Oldfag", "https://oldfag.top/"),
+    ("SEclub", "https://seclub.org/"),
+    ("ANDREW-LVIV", "https://andrew-lviv.net/ru/"),
+]
+
+
+def check(ok):
+    if not ok:
+        raise BadRequest("Формат повреждён или не поддерживается")
+
+
+def metadata(raw):
+    check(len(raw) <= 32768)
+    text = raw.decode("utf8").replace("\r", "").replace("\n ", "")
+    fields = {}
+    for line in text.splitlines():
+        key, sep, val = line.partition(":")
+        if sep:
+            fields[key.lower()] = val.strip()
+    for k in ["midlet-name", "midlet-vendor", "midlet-version"]:
+        check(0 < len(fields.get(k, "")) <= 100)
+    return fields
+
+
+def inspect(raw, ext):
+    check(raw and len(raw) <= 8 * 1024**2 and ext in MIME)
+    pic = None
+    size = ""
+    info = ""
+    if ext in ("png", "jpg", "jpeg", "gif"):
+        pic = Image.open(io.BytesIO(raw))
+        check(
+            pic.format == {"jpg": "JPEG"}.get(ext, ext.upper())
+            and pic.width * pic.height <= 6000000
+        )
+        size = f"{pic.width}x{pic.height}"
+    elif ext == "wbmp":
+        check(
+            raw[:2] == b"\0\0"
+            and 0 < raw[2] < 128
+            and 0 < raw[3] < 128
+            and len(raw) == 4 + ((raw[2] + 7) // 8) * raw[3]
+        )
+        pic = Image.frombytes("1", (raw[2], raw[3]), raw[4:])
+        size = f"{pic.width}x{pic.height}"
+    elif ext in ("jar", "jad"):
+        if ext == "jar":
+            with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                check(
+                    len(z.filelist) < 2000
+                    and sum(f.file_size for f in z.filelist) <= 32 * 1024**2
+                )
+                manifest = z.getinfo("META-INF/MANIFEST.MF")
+                check(
+                    manifest.file_size <= 32768
+                    and any(n.endswith(".class") for n in z.namelist())
+                )
+                fields = metadata(z.read(manifest))
+                icon = (
+                    fields.get("midlet-icon")
+                    or (fields.get("midlet-1", "") + ",").split(",")[1].strip()
+                )
+                if icon and icon.lstrip("/") in z.namelist():
+                    item = z.getinfo(icon.lstrip("/"))
+                    check(item.file_size <= 256000)
+                    pic = Image.open(io.BytesIO(z.read(item)))
+        else:
+            fields = metadata(raw)
+            check(fields.get("midlet-jar-size", "").isdigit())
+        info = " · ".join(
+            fields[k]
+            for k in [
+                "midlet-name",
+                "midlet-vendor",
+                "midlet-version",
+                "microedition-profile",
+                "microedition-configuration",
+            ]
+            if k in fields
+        )[:320]
+    elif ext == "thm":
+        with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as t:
+            check(
+                all(m.isfile() and "/" not in m.name and "\\" not in m.name for m in t)
+                and "Theme.xml" in t.getnames()
+            )
+    elif ext in ("mp4", "3gp"):
+        check(raw[4:8] == b"ftyp")
+        pos = raw.find(b"tkhd")
+        if pos >= 4:
+            end = pos + struct.unpack(">I", raw[pos - 4 : pos])[0] - 4
+            if pos + 80 <= end <= len(raw):
+                size = "x".join(
+                    str(i >> 16) for i in struct.unpack(">II", raw[end - 8 : end])
+                )
+    else:
+        check(
+            raw.startswith(
+                {
+                    "mp3": (b"ID3", b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"),
+                    "mmf": b"MMMD",
+                    "mid": b"MThd",
+                    "sis": (bytes.fromhex("19040010"), bytes.fromhex("7a1a2010")),
+                    "sisx": bytes.fromhex("7a1a2010"),
+                    "py": b"# PyS60",
+                }[ext]
+            )
+        )
+    preview = None
+    if pic:
+        check(pic.width * pic.height <= 6000000)
+        pic.thumbnail((192, 192))
+        buf = io.BytesIO()
+        pic.convert("RGB").save(buf, "PNG")
+        preview = buf.getvalue()
+    return size, info, preview
+
+
+def add(db, cat, name, raw, title="", body="", root=ROOT):
+    ext = Path(name).suffix.lower()[1:]
+    check(ext != "py" or name == "dice.py" and raw == Path("seed/dice.py").read_bytes())
+    digest = hashlib.sha256(raw).hexdigest()
+    if db.execute("select id from files where hash=?", (digest,)).fetchone():
+        return "Дубликат"
+    try:
+        size, info, pic = inspect(raw, ext)
+    except (
+        BadRequest,
+        OSError,
+        ValueError,
+        KeyError,
+        IndexError,
+        SyntaxError,
+        EOFError,
+        struct.error,
+        zipfile.BadZipFile,
+        tarfile.TarError,
+        Image.DecompressionBombError,
+        RuntimeError,
+    ) as exc:
+        raise BadRequest("Не удалось проверить файл") from exc
+    if ext == "jad":
+        # Never serve an imported descriptor pointing to a third party.
+        f = metadata(raw)
+        jar = db.execute(
+            "select * from files where ext='jar' and info=? and bytes=?",
+            (info, f["midlet-jar-size"]),
+        ).fetchone()
+        check(jar)
+        return "JAD проверен, используется локальный JAR №" + str(jar["id"])
+    models = ";".join(
+        m
+        for m, (screen, formats) in MODELS.items()
+        if ext in formats.split()
+        and (not size or cat != 5 or screen == size)
+        and (ext != "thm" or "K790" in m)
+    )
+    if size == "72x14" and ext == "wbmp":
+        models = "Nokia 3310 (OTA);Siemens ME45 (просмотр)"
+    title = title or info.split(" · ")[0] or Path(name).stem
+    check(title.strip())
+    db.execute(
+        "insert into files(cat,title,body,hash,ext,bytes,size,info,models,preview) values(?,?,?,?,?,?,?,?,?,?)",
+        (cat, title[:70], body, digest, ext, len(raw), size, info, models, bool(pic)),
+    )
+    (root / digest).write_bytes(raw)
+    if pic:
+        (root / (digest + ".png")).write_bytes(pic)
+    return "Добавлено · " + title[:70]

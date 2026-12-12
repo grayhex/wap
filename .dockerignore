@@ -1,0 +1,9 @@
+*
+!requirements.txt
+!app.py
+!catalog.py
+!templates
+!static
+!seed
+!links.json
+!logos.py

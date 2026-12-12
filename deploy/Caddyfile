@@ -1,0 +1,8 @@
+{$DOMAIN} {
+ reverse_proxy app:5050
+}
+http://{$WAP_DOMAIN} {
+ @deny path /admin* /register* /pin*
+ respond @deny 403
+ reverse_proxy app:5050
+}

@@ -1,0 +1,25 @@
+<div class="bar"><h1>Управление</h1>{{logout()}}</div>
+{% macro action(op,i=0) %}{{csrf()}}<input type="hidden" name="op" value="{{op}}"><input type="hidden" name="id" value="{{i}}">{% endmacro %}
+{% macro select(key,chosen=0) %}<select name="{{key}}" aria-label="Категория">{% for c in cats %}<option value="{{c.id}}" {{'selected' if chosen==c.id}}>{{c.name}}</option>{% endfor %}</select>{% endmacro %}
+<section><h2>Добавить файлы</h2>
+<form enctype="multipart/form-data" method="post" class="stack">{{csrf()}}<input type="hidden" name="op" value="upload">{{select('id')}}
+<label class="drop" id="drop">Перетащите файлы сюда или выберите на устройстве<input required name="files" type="file" multiple><small id="status">До 8 МБ на файл, 32 МБ за раз</small></label>
+<button>Опубликовать</button></form>
+{% for r in results %}<p>{{r}}</p>{% endfor %}</section>
+{% macro quick(op,i,label) %}<form method="post">{{action(op,i)}}<button class="sub">{{label}}</button></form>{% endmacro %}
+<section class="manage"><details><summary>Категории</summary>
+<form method="post">{{action('category')}}<input name="name" required placeholder="Новая категория"><button>Добавить</button></form>
+{% for c in cats %}<div><form method="post">{{action('rename',c.id)}}<input name="name" value="{{c.name}}" required><button>Сохранить</button></form>{% if not c.n and c.id>8 %}{{quick('drop',c.id,'Удалить')}}{% endif %}</div>{% endfor %}</details>
+<details {{'open' if start}}><summary>Библиотека · {{count}}</summary>
+{% if start %}<a href="{{u('/admin',p=start-24)}}">← Назад</a>{% endif %}
+{% if start+24<count %}<a href="{{u('/admin',p=start+24)}}">Дальше →</a>{% endif %}
+{% for f in library %}<div>{{thumb(f)}}<form method="post">{{action('edit',f.id)}}<input required name="title" value="{{f.title}}"><input name="body" placeholder="Описание" value="{{f.body}}">{{select('cat',f.cat)}}<button>Сохранить</button></form>{{quick('unpublish',f.id,'Снять')}}</div>{% endfor %}</details>
+<details><summary>Пользователи</summary>{% for m in members %}<div>{{m.name}}{{quick('block',m.id,'Разблокировать' if m.blocked else 'Заблокировать')}}</div>{% else %}Нет участников{% endfor %}</details>
+<details><summary>Модерация</summary>{% for p in posts %}<div>{{p.room}} · {{p.name}} — {{p.text}}{{quick('remove',p.id,'Удалить')}}</div>{% else %}Нет сообщений{% endfor %}</details>
+<details><summary>Журнал</summary>
+<form method="post">{{action('article')}}<input name="tag" placeholder="Рубрика" required maxlength="24"><input name="title" placeholder="Заголовок" required maxlength="62"><textarea name="body" placeholder="Текст" required maxlength="5000"></textarea><button>Опубликовать</button></form>
+{% for a in articles %}<div>{{a.title}}{{quick('discard',a.id,'Удалить')}}</div>{% endfor %}</details>
+<details><summary>Каталог ссылок</summary>
+<form method="post">{{action('site')}}<input name="section" placeholder="Раздел" required maxlength="24"><input name="label" placeholder="Подпись" required maxlength="48"><input type="url" name="href" required placeholder="https://" maxlength="120"><button>Добавить</button></form>
+{% for a in directory %}<div><a href="{{a.href}}">{{a.section}} · {{a.label}}</a>{{quick('unlink',a.id,'Удалить')}}</div>{% endfor %}</details>
+</section>

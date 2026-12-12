@@ -1,0 +1,28 @@
+name: Portal
+on:
+  pull_request:
+    paths:
+      - '**.py'
+      - 'templates/**'
+      - 'static/**'
+      - 'seed/**'
+      - 'requirements.txt'
+      - 'links.json'
+      - '.github/workflows/test.yml'
+permissions:
+  contents: read
+concurrency:
+  group: portal-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+          .venv/bin/python -m unittest discover -s tests -v
