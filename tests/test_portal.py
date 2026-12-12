@@ -196,3 +196,215 @@ class Portal(unittest.TestCase):
         self.assertEqual(ota(wbmp), bytes([0, 72, 14, 1, 127]) + bytes([255]) * 125)
         with self.assertRaises(ValueError):
             ota(wbmp[1:])
+
+    def test_zip_folders(self):
+        import zipfile
+
+        self.admin()
+        archive = io.BytesIO()
+        raw = Path("seed/bell.mid").read_bytes()
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+            for i, name in enumerate(
+                [
+                    "disc/01 - Ёлка.midi",
+                    "ёжик.MID",
+                    "Anna.mid",
+                    "9 жизней.mid",
+                    "!звук.mid",
+                ]
+            ):
+                z.writestr(name, raw.replace(b"\xc0\x0a", bytes([192, 30 + i])))
+            z.writestr("repeat.mid", raw)
+            z.writestr("info.txt", b"readme")
+        archive.seek(0)
+        r = self.post("/admin", op="upload", id="0", files=(archive, "tones.zip"))
+        self.assertIn("Дубликат", r.text)
+        self.assertIn("пропущен", r.text)
+        self.assertEqual(r.text.count("Добавлено ·"), 5)
+        for version in ("h", "x", "w"):
+            folders = self.client.get(
+                "/folders", query_string={"c": 4, "ext": "mid", "v": version}
+            )
+            self.assertIn("Ё [2]", folders.text)
+            self.assertIn("A [1]", folders.text)
+            self.assertIn("0-9 [1]", folders.text)
+            self.assertIn("# [1]", folders.text)
+            listing = self.client.get(
+                "/files",
+                query_string={"c": 4, "ext": "mid", "letter": "Ё", "v": version},
+            )
+            self.assertIn("Ёлка", listing.text)
+            self.assertIn("ёжик", listing.text)
+            self.assertNotIn("Anna", listing.text)
+            if version != "h":
+                ET.fromstring(listing.data)
+        with connect() as db:
+            i = db.execute("select id from files where title='ёжик'").fetchone()[0]
+        self.post("/admin", op="edit", id=i, cat="4", title="Вечер")
+        self.assertIn("В [1]", self.client.get("/folders?c=4&ext=mid").text)
+
+    def test_bad_zip(self):
+        import zipfile
+
+        self.admin()
+        for bad in ["../bad.mid", "C:/bad.mid", "/absolute.mid", "a/../../bad.mid"]:
+            z = io.BytesIO()
+            with zipfile.ZipFile(z, "w") as archive:
+                archive.writestr("safe.mid", b"MThd012345")
+                archive.writestr(bad, b"MThd012345")
+            z.seek(0)
+            r = self.post("/admin", op="upload", id="0", files=(z, "bad.zip"))
+            self.assertIn("Недопустимый", r.text)
+        with connect() as db:
+            self.assertIsNone(
+                db.execute(
+                    "select id from files where title='safe' and ext='mid'"
+                ).fetchone()
+            )
+
+    def test_convert_movie(self):
+        import json
+        import subprocess
+
+        self.admin()
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work, "original.mp4")
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=c=red:size=320x180:duration=1",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=duration=1",
+                    "-c:v",
+                    "mpeg4",
+                    "-c:a",
+                    "aac",
+                    str(source),
+                ],
+                check=True,
+            )
+            for profile, width in [("small", 128), ("qcif", 176), ("qvga", 320)]:
+                with source.open("rb") as src:
+                    r = self.post(
+                        "/admin",
+                        op="upload",
+                        id="0",
+                        profile=profile,
+                        files=(src, profile + ".mp4"),
+                    )
+                self.assertIn("Добавлено · " + profile, r.text)
+                with connect() as db:
+                    f = db.execute(
+                        "select * from files where title=?", (profile,)
+                    ).fetchone()
+                self.assertEqual((f["cat"], f["ext"]), (8, "3gp"))
+                r = self.client.get(f"/d/{f['id']}.3gp")
+                self.assertEqual(r.mimetype, "video/3gpp")
+                info = subprocess.check_output(
+                    [
+                        "ffprobe",
+                        "-v",
+                        "error",
+                        "-of",
+                        "json",
+                        "-show_streams",
+                        "pipe:0",
+                    ],
+                    input=r.data,
+                )
+                r.close()
+                video, audio = json.loads(info)["streams"]
+                self.assertEqual(video["width"], width)
+                self.assertEqual(
+                    video["codec_name"], "mpeg4" if profile == "qvga" else "h263"
+                )
+                self.assertEqual(audio["codec_name"], "aac")
+                self.assertEqual(audio["channels"], 1)
+        r = self.post(
+            "/admin",
+            op="upload",
+            id="0",
+            profile="qcif",
+            files=(io.BytesIO(b"invalid"), "bad.mp4"),
+        )
+        self.assertIn("Не удалось прочитать", r.text)
+
+    def test_tools(self):
+        from workshop import sms
+
+        for txt, n in [
+            ("Я" * 70, 1),
+            ("Я" * 71, 2),
+            ("a" * 160, 1),
+            ("^" * 81, 2),
+            ("🙂" * 36, 2),
+        ]:
+            self.assertIn(f"{n} SMS", sms(txt))
+        for mode in ("w", "x"):
+            for tool in ["logo", "sms", "latin", "qr"]:
+                r = self.client.post(
+                    "/tools/" + tool + "?v=" + mode, data={"text": "Привет"}
+                )
+                self.assertEqual(r.status_code, 200)
+                ET.fromstring(r.data)
+                if tool == "latin":
+                    self.assertIn("Privet", r.text)
+                if tool == "logo":
+                    self.assertIn("logo.otb", r.text)
+        for ext in ["otb", "wbmp", "png"]:
+            r = self.client.get("/render/logo." + ext, query_string={"text": "Тест"})
+            self.assertEqual(r.status_code, 200)
+            if ext == "png":
+                self.assertEqual(Image.open(io.BytesIO(r.data)).size, (72, 14))
+            else:
+                self.assertEqual(len(r.data), 130)
+        r = self.client.get("/render/qr.wbmp?text=hello&v=w")
+        self.assertLessEqual(r.data[2], 96)
+        self.assertEqual(r.data[2], r.data[3])
+
+    def test_private_memo(self):
+        self.register()
+        self.client.get("/tools/memo")
+        self.assertEqual(self.post("/tools/memo", text="Не забыть").status_code, 303)
+        self.assertIn("Не забыть", self.client.get("/tools/memo").text)
+        self.assertNotIn("Не забыть", app.test_client().get("/tools/memo").text)
+        self.assertEqual(
+            app.test_client()
+            .post("/tools/memo?v=w", data={"text": "oops"})
+            .status_code,
+            403,
+        )
+        self.post("/clear-note")
+        self.assertNotIn("Не забыть", self.client.get("/tools/memo").text)
+
+    def test_phone_navigation(self):
+        for v in ["x", "w"]:
+            home = self.client.get("/?v=" + v)
+            self.assertNotIn(b"<script", home.data)
+            self.assertIn("Меню", home.text)
+            search = self.client.get("/search?v=" + v)
+            fields = [
+                n
+                for n in ET.fromstring(search.data).iter()
+                if n.tag.split("}")[-1] == "input" and n.get("type", "text") == "text"
+            ]
+            self.assertEqual(len(fields), 1)
+            for dimension in ["ext", "size"]:
+                r = self.client.get("/search?v=" + v + "&by=" + dimension)
+                self.assertIn("/files?", r.text)
+                ET.fromstring(r.data)
+        self.assertEqual(
+            self.client.get("/?v=x&view=1").mimetype, "application/xhtml+xml"
+        )
+        self.assertIn("view=1", self.client.get("/files?v=x&view=1").text)
+        img = self.client.get("/static/wap.wbmp")
+        self.assertEqual(img.mimetype, "image/vnd.wap.wbmp")
+        self.assertEqual(len(img.data), 81)
+        img.close()

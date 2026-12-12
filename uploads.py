@@ -1,0 +1,279 @@
+"""Bounded administrator imports. Member names are display data, never paths."""
+
+import json
+import math
+import os
+import re
+import sqlite3
+import stat
+import subprocess
+import tempfile
+import zipfile
+import zlib
+from pathlib import Path
+
+from werkzeug.exceptions import BadRequest
+
+from catalog import MIME, add
+
+MIB = 1024**2
+VIDEO = {
+    "mp4": "mov",
+    "mov": "mov",
+    "3gp": "mov",
+    "mkv": "matroska",
+    "webm": "matroska",
+    "avi": "avi",
+}
+TYPES = {
+    **dict.fromkeys(("mid", "mp3", "mmf"), 4),
+    **dict.fromkeys(("png", "jpg", "jpeg", "wbmp"), 5),
+    "thm": 6,
+    "gif": 7,
+    "3gp": 8,
+    "mp4": 8,
+    "sis": 3,
+    "sisx": 3,
+    "jad": 2,
+    "jar": 2,
+}
+PROFILES = {
+    "qcif": (176, 144, 12, 96, "h263"),
+    "small": (128, 96, 10, 52, "h263"),
+    "qvga": (320, 240, 15, 144, "mpeg4"),
+}
+
+
+def run_video(command, args, timeout):
+    # No shell, inherited credentials, or network protocols. Limit subprocess resources.
+    try:
+        p = subprocess.run(
+            [
+                "prlimit",
+                "--as=1073741824",
+                "--cpu=80",
+                "--fsize=9437184",
+                "--",
+                command,
+                "-v",
+                "error",
+                "-max_alloc",
+                "67108864",
+                *args,
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+            check=True,
+            env={"PATH": os.defpath, "OPENBLAS_NUM_THREADS": "1"},
+        )
+        return p.stdout
+    except subprocess.TimeoutExpired as e:
+        raise BadRequest("Превышено время обработки") from e
+    except OSError as e:
+        raise BadRequest("Проверьте установку FFmpeg и prlimit") from e
+    except subprocess.CalledProcessError as e:
+        raise BadRequest("Не удалось прочитать или преобразовать ролик") from e
+
+
+def convert(stream, ext, profile):
+    if profile not in PROFILES:
+        raise BadRequest("Неизвестный профиль 3GP")
+    w, h, fps, rate, codec = PROFILES[profile]
+    with tempfile.TemporaryDirectory() as work:
+        source = Path(work, "original")
+        with source.open("wb") as dest:
+            while chunk := stream.read(MIB):
+                dest.write(chunk)
+                if dest.tell() > 96 * MIB:
+                    raise BadRequest("Видео больше 96 МиБ")
+        src = [
+            "-protocol_whitelist",
+            "file",
+            "-f",
+            VIDEO[ext],
+            "-threads",
+            "1",
+            "-i",
+            str(source),
+        ]
+        try:
+            meta = json.loads(
+                run_video(
+                    "ffprobe",
+                    [
+                        "-of",
+                        "json",
+                        "-select_streams",
+                        "v:0",
+                        "-show_entries",
+                        "stream=width,height:format=duration",
+                        *src,
+                    ],
+                    10,
+                )
+            )
+            video = meta["streams"][0]
+            duration = float(meta["format"]["duration"])
+        except (IndexError, ValueError, KeyError) as e:
+            raise BadRequest("Нет видеопотока или длительности") from e
+        if (
+            not math.isfinite(duration)
+            or not 0 < duration <= 360
+            or video["width"] * video["height"] > 4096 * 2160
+        ):
+            raise BadRequest("Максимум 6 минут и 4096×2160 пикселей")
+        dest = Path(work, "output.3gp")
+        vf = f"fps={fps},scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+        run_video(
+            "ffmpeg",
+            [
+                "-nostdin",
+                "-filter_threads",
+                "1",
+                *src,
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0?",
+                "-map_metadata",
+                "-1",
+                "-map_chapters",
+                "-1",
+                "-t",
+                "360",
+                "-vf",
+                vf,
+                "-pix_fmt",
+                "yuv420p",
+                "-c:v",
+                codec,
+                "-b:v",
+                f"{rate}k",
+                "-threads",
+                "1",
+                "-c:a",
+                "aac",
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                "-b:a",
+                "24k",
+                "-f",
+                "3gp",
+                str(dest),
+            ],
+            90,
+        )
+        if dest.stat().st_size > 8 * MIB:
+            raise BadRequest("Результат больше 8 МиБ. Выберите меньший размер")
+        return dest.read_bytes()
+
+
+def members(stream):
+    # Preflight the whole directory before accepting any member.
+    with zipfile.ZipFile(stream, metadata_encoding="cp866") as z:
+        if len(z.filelist) > 1000 or sum(m.file_size for m in z.filelist) > 64 * MIB:
+            raise BadRequest("ZIP превышает 1000 записей или 64 МиБ после распаковки")
+        for m in z.filelist:
+            name = m.orig_filename.replace("\\", "/")
+            kind = stat.S_IFMT(m.external_attr >> 16)
+            if (
+                m.flag_bits & 1
+                or name.startswith("/")
+                or ":" in name
+                or ".." in name.split("/")
+                or re.search("[\x00-\x1f]", name)
+                or kind not in (0, stat.S_IFDIR, stat.S_IFREG)
+                or m.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                or m.file_size > 8 * MIB
+                or m.file_size > max(65536, m.compress_size * 200)
+            ):
+                raise BadRequest("Недопустимый путь, тип или размер записи ZIP")
+        if z.testzip() is not None:
+            raise BadRequest("Повреждённая запись ZIP")
+        for m in sorted(z.filelist, key=lambda m: m.filename.lower().endswith(".jad")):
+            if not m.is_dir():
+                name = m.filename.replace("\\", "/").split("/")[-1]
+                if name.startswith(".") or name.lower().endswith(".zip"):
+                    yield name, b""
+                else:
+                    with z.open(m) as entry:
+                        yield name, entry.read(8 * MIB + 1)
+
+
+def import_files(db, files, category, profile):
+    results = []
+
+    def publish(name, raw):
+        path = Path(name)
+        ext = path.suffix.lower()[1:]
+        if ext == "midi":
+            ext = "mid"
+            name = path.stem + ".mid"
+        dest = category or TYPES.get(ext)
+        if not dest or not raw or ext not in MIME or len(raw) > 8 * MIB:
+            results.append(name + " — пропущен (формат или размер)")
+            return
+        try:
+            db.execute("savepoint upload")
+            result = add(db, dest, name, raw)
+        except (BadRequest, sqlite3.IntegrityError):
+            db.execute("rollback to upload")
+            result = "Отклонён"
+        finally:
+            db.execute("release upload")
+        results.append(name + " — " + result)
+
+    special = [
+        f
+        for f in files
+        if f.filename.lower().endswith(".zip")
+        or (profile and Path(f.filename).suffix[1:].lower() in VIDEO)
+    ]
+    if not files or len(files) > 50 or (special and len(files) != 1):
+        raise BadRequest("ZIP или видео для конвертации отправляйте отдельно")
+    if not special and sum(f.stream.seek(0, 2) for f in files) > 32 * MIB:
+        raise BadRequest("Пакет больше 32 МиБ")
+    for f in sorted(files, key=lambda f: f.filename.lower().endswith(".jad")):
+        f.stream.seek(0)
+        ext = Path(f.filename).suffix.lower()[1:]
+        try:
+            if ext == "zip":
+                f.stream.seek(0, 2)
+                if f.stream.tell() > 32 * MIB:
+                    raise BadRequest("ZIP больше 32 МиБ")
+                f.stream.seek(0)
+                # Atomic archive import on corrupt CRC or excessive expansion.
+                db.execute("savepoint batch")
+                try:
+                    for name, raw in members(f.stream):
+                        publish(name, raw)
+                except (
+                    BadRequest,
+                    zipfile.BadZipFile,
+                    ValueError,
+                    EOFError,
+                    zlib.error,
+                    NotImplementedError,
+                    OSError,
+                ) as exc:
+                    db.execute("rollback to batch")
+                    results.clear()
+                    if isinstance(exc, BadRequest):
+                        raise
+                    raise BadRequest("Повреждённый или неподдерживаемый ZIP") from exc
+                finally:
+                    db.execute("release batch")
+                if not results:
+                    results.append("В архиве нет файлов")
+            elif profile and ext in VIDEO:
+                raw = convert(f.stream, ext, profile)
+                publish(Path(f.filename).stem + ".3gp", raw)
+            else:
+                publish(f.filename, f.read(8 * MIB + 1))
+        except BadRequest as exc:
+            results.append(f.filename + " — " + exc.description)
+    return results

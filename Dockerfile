@@ -1,8 +1,9 @@
 FROM python:3.12-slim-bookworm
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg util-linux fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN --mount=type=secret,id=ca if [ -f /run/secrets/ca ]; then export PIP_CERT=/run/secrets/ca; fi; pip install --no-cache-dir -r requirements.txt && mkdir /data && chown 10001 /data
-COPY logos.py links.json app.py catalog.py ./
+COPY workshop.py uploads.py logos.py links.json app.py catalog.py ./
 COPY templates templates
 COPY static static
 COPY seed seed

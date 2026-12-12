@@ -22,18 +22,20 @@ from flask import (
     session,
 )
 from markupsafe import escape
-from werkzeug.exceptions import BadRequest, HTTPException
+from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from catalog import ARTICLES, CATS, MIME, MODELS, ROOT, SEED, SITES, add, metadata
 from logos import ota
+from uploads import import_files
+from workshop import TOOLS, draw, encode, latin, sms
 
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_for=1)
 app.config.update(
     SECRET_KEY=os.getenv("SECRET_KEY") or secrets.token_hex(32),
-    MAX_CONTENT_LENGTH=34 * 1024**2,
+    MAX_CONTENT_LENGTH=98 * 1024**2,
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SECURE=bool(os.getenv("DOMAIN")),
     SESSION_COOKIE_SAMESITE="Lax",
@@ -88,6 +90,19 @@ def init():
             db.execute("alter table users add column bio text default ''")
             db.execute("alter table users add column phone text default ''")
             db.execute("pragma user_version=3")
+        if db.execute("pragma user_version").fetchone()[0] < 4:
+            db.execute("alter table users add column memo text default ''")
+            for label, href in [
+                ("SEfan", "https://sefan.ru/"),
+                ("Wapinet", "https://wapinet.ru/"),
+                ("DimonVideo", "https://dimonvideo.ru/"),
+                ("Spaces", "https://spaces.im/"),
+            ]:
+                db.execute(
+                    "insert or ignore into links(section,label,href) values('WAP-сайты',?,?)",
+                    (label, href),
+                )
+            db.execute("pragma user_version=4")
 
 
 init()
@@ -111,6 +126,8 @@ def digest(s):
 
 def url(path="/", **kw):
     params = {"v": g.v}
+    if g.v == "x" and request.args.get("view") == "1":
+        params["view"] = "1"
     if g.ticket:
         params["s"] = g.ticket
     return path + "?" + urlencode(params | kw)
@@ -187,6 +204,8 @@ def before():
         session.setdefault("csrf", secrets.token_urlsafe(16)) if g.v == "h" else ""
     )
     if request.method == "POST":
+        if request.path != "/admin" or not g.admin:
+            request.max_content_length = 128 * 1024
         sql("delete from attempts where at<?", time.time() - 60)
         if (
             one("select count(*) from attempts where ip=?", request.remote_addr)[0]
@@ -195,9 +214,14 @@ def before():
             abort(429)
         sql("insert into attempts values(?,?)", request.remote_addr, time.time())
         g.db.commit()
-        if not (request.path == "/login" and g.v != "h") and (
-            not g.csrf or request.form.get("csrf") != g.csrf
-        ):
+        anonymous_legacy = g.v != "h" and (
+            request.path == "/login"
+            or (
+                request.endpoint == "workshop"
+                and request.view_args["slug"] in ("qr", "latin", "sms", "logo")
+            )
+        )
+        if not anonymous_legacy and (not g.csrf or request.form.get("csrf") != g.csrf):
             abort(403)
 
 
@@ -213,6 +237,8 @@ def after(r):
             "Cache-Control": "private, no-store",
         }
     )
+    if request.path == "/static/wap.wbmp" and r.status_code == 200:
+        r.content_type = "image/vnd.wap.wbmp"
     if getattr(g, "v", "") == "x":
         r.headers["Content-Security-Policy"] += "; style-src 'unsafe-inline'"
     return r
@@ -235,6 +261,7 @@ def error(e):
         else {
             403: "Нет доступа",
             404: "Не найдено",
+            413: "Слишком большой файл или пакет",
             429: "Слишком часто. Подождите минуту.",
         }.get(e.code, "Проверьте данные"),
     ), e.code
@@ -250,6 +277,7 @@ app.jinja_env.globals.update(
     u=url,
     models=MODELS,
     mimes=MIME,
+    web="https://" + os.environ["DOMAIN"] if os.getenv("DOMAIN") else "",
 )
 
 
@@ -266,7 +294,9 @@ def page(title, rows=(), note="", form=None, **data):
         content_type={
             "h": "text/html",
             "w": "text/vnd.wap.wml",
-            "x": "application/vnd.wap.xhtml+xml",
+            "x": "application/xhtml+xml"
+            if request.args.get("view") == "1"
+            else "application/vnd.wap.xhtml+xml",
         }[g.v]
         + "; charset=utf-8",
     )
@@ -286,9 +316,11 @@ def catrows(cats):
 def home():
     cats = categories()
     links = [
+        ("Новости", url("/journal")),
         ("Загрузки", url("/files")),
+        ("Новинки", url("/files", sort="new")),
         ("Поиск", url("/search")),
-        ("Журнал", url("/journal")),
+        ("Сервисы", url("/tools")),
         ("Форум", url("/forum")),
         ("Чат", url("/chat")),
         ("Люди", url("/people")),
@@ -298,6 +330,7 @@ def home():
         "Сигнал",
         links,
         home=True,
+        latest=one("select id,title from articles order by id desc limit 1"),
         groups=sql(
             "select min(id) i,section from links where section!='WAP-сайты' group by section order by i limit 4"
         ).fetchall(),
@@ -318,28 +351,218 @@ def more(rows, items, n, params):
     return rows
 
 
+@app.get("/tools")
+def tools():
+    return page(
+        "Мастерская", [(title, url("/tools/" + slug)) for slug, title in TOOLS.items()]
+    )
+
+
+@app.route("/tools/<slug>", methods=["GET", "POST"])
+def workshop(slug):
+    if slug not in TOOLS:
+        abort(404)
+    title = TOOLS[slug]
+    back = [("Все сервисы", url("/tools"))]
+    if slug == "phones":
+        return page(
+            title,
+            [
+                (name + " · " + data[0], url("/files", model=name))
+                for name, data in MODELS.items()
+            ]
+            + back,
+        )
+    if slug == "memo" and not g.user:
+        return page(
+            title,
+            [("Войти", url("/login"))] + back,
+            "Сохраните текст в веб-профиле, затем откройте его на телефоне. Не храните пароли.",
+        )
+    caps = {
+        "logo": 12,
+        "qr": 64,
+        "sms": 320,
+        "latin": 60 if g.v == "w" else 320,
+        "memo": 160,
+    }
+    hints = {
+        "logo": "Пишите по-русски или латиницей. До 12 знаков.",
+        "qr": "До 64 байт. Изображение содержит текст целиком.",
+        "sms": "Подсчёт по GSM-7 или Unicode, без отправки.",
+        "latin": "Кириллица в латиницу.",
+        "memo": "Для вашего профиля. При HTTP возможен перехват.",
+    }
+    labels = {"logo": "Надпись", "qr": "Текст или адрес", "memo": "Новая заметка"}
+    form = (
+        "Сохранить" if slug == "memo" else "Готово",
+        [("text", labels.get(slug, "Текст"))],
+        request.path,
+    )
+    result = hints[slug]
+    preview = None
+    if request.method == "POST":
+        msg = (
+            request.form.get("text", "") if slug == "sms" else value("text", caps[slug])
+        )
+        if not 0 < len(msg) <= caps[slug]:
+            abort(400)
+        if slug == "memo":
+            sql("update users set memo=? where id=?", msg, g.user["id"])
+            return jump(request.path)
+        if slug == "sms":
+            result = sms(msg)
+        elif slug == "latin":
+            result = latin(msg)
+        else:
+            if not msg.isprintable():
+                abort(400)
+            draw(slug, msg, g.v == "w")
+
+            # Encode the short, public label without carrying an account token.
+            def image_url(ext):
+                return (
+                    "/render/"
+                    + slug
+                    + "."
+                    + ext
+                    + "?"
+                    + urlencode({"text": msg, "v": g.v})
+                )
+
+            preview = image_url("wbmp" if g.v == "w" else "png")
+            back.insert(0, ("Скачать PNG", image_url("png")))
+            if slug == "logo":
+                back[:0] = [
+                    ("WBMP 72x14", image_url("wbmp")),
+                    ("Nokia OTA", image_url("otb")),
+                ]
+            result = "Готово"
+    elif slug == "memo" and g.user["memo"]:
+        result = g.user["memo"]
+        back.insert(0, ("Стереть", url("/clear-note")))
+    return page(title, back, result, form, generated=preview, limit=caps[slug])
+
+
+@app.route("/clear-note", methods=["GET", "POST"])
+def clear_note():
+    if not g.user:
+        abort(403)
+    if request.method == "POST":
+        sql("update users set memo='' where id=?", g.user["id"])
+        return jump("/tools/memo")
+    return page(
+        "Стереть заметку?",
+        [("Отмена", url("/tools/memo"))],
+        form=("Стереть", [], request.path),
+    )
+
+
+@app.get("/render/<kind>.<ext>")
+def render_tool(kind, ext):
+    text = request.args.get("text", "")
+    if not text or len(text) > 64 or not text.isprintable():
+        abort(400)
+    if ext not in ("wbmp", "png") and not (kind == "logo" and ext == "otb"):
+        abort(404)
+    img = draw(kind, text, ext != "png")
+    if ext == "otb":
+        return Response(
+            ota(encode(img, "wbmp")),
+            content_type="image/vnd.nokia.ota-bitmap",
+            headers={"Content-Disposition": "attachment; filename=logo.otb"},
+        )
+    return Response(encode(img, ext), content_type=MIME[ext])
+
+
 @app.get("/search")
 def search():
+    key = request.args.get("by")
+    if key in ("ext", "size"):
+        column = {"ext": "ext", "size": "size"}[key]
+        items = sql(
+            f"select distinct {column} from files where {column}!='' order by {column}"
+        ).fetchall()
+        choices = [item[0] for item in items]
+        if key == "ext" and "jar" in choices:
+            choices.append("jad")
+        n = 6 if g.v == "w" else 16
+        rows = [
+            (v.upper() if key == "ext" else v, url("/files", **{key: v}))
+            for v in choices[offset() : offset() + n]
+        ]
+        return page(
+            "Формат" if key == "ext" else "Экран",
+            more(rows, choices[offset() :], n, {"by": key})
+            + [("К поиску", url("/search"))],
+            picker=True,
+        )
     return page(
         "Поиск",
-        form=(
-            "Найти",
-            [
-                ("q", "Запрос"),
-                ("model", "Модель"),
-                ("size", "Экран 240x320"),
-                ("ext", "Формат"),
-            ],
-            "/files",
-        ),
+        [
+            ("По телефону", url("/tools/phones")),
+            ("По формату", url("/search", by="ext")),
+            ("По экрану", url("/search", by="size")),
+        ],
+        form=("Найти", [("q", "Файл")], "/files"),
+        limit=32,
     )
+
+
+def initial(title):
+    # Cyrillic and Latin are separate even where letters look alike.
+    text = re.sub(r"^\s*\d{1,3}\s*[-._)]\s*", "", title).strip()
+    first = text[:1].upper()
+    if first.isdecimal():
+        return "0-9"
+    return first if re.fullmatch("[А-ЯЁA-Z]", first) else "#"
+
+
+@app.get("/folders")
+def folders():
+    c = request.args.get("c", type=int)
+    ext = request.args.get("ext", "")
+    title = need("select name from categories where id=?", c)[0]
+    rows = []
+    if not ext:
+        for item in sql(
+            "select ext,count(*) n from files where cat=? group by ext order by ext", c
+        ):
+            rows.append(
+                (
+                    item["ext"].upper() + " [" + str(item["n"]) + "]",
+                    url("/folders", c=c, ext=item["ext"]),
+                )
+            )
+    else:
+        g.db.create_function("initial", 1, initial)
+        title += " / " + ext.upper()
+        for item in sql(
+            "select initial(title) letter,count(*) n from files where cat=? and ext=? group by letter order by letter",
+            c,
+            ext,
+        ):
+            rows.append(
+                (
+                    item["letter"] + " [" + str(item["n"]) + "]",
+                    url("/files", c=c, ext=ext, letter=item["letter"]),
+                )
+            )
+    n = 6 if g.v == "w" else 70
+    links = more(
+        rows[offset() : offset() + n], rows[offset() :], n, {"c": c, "ext": ext}
+    )
+    if ext:
+        links.append(("К форматам", url("/folders", c=c)))
+    links.append(("Все файлы раздела", url("/files", c=c)))
+    return page(title, links, alphabet=bool(ext))
 
 
 @app.get("/files")
 def files():
     args = {
         k: request.args[k].strip()[:48]
-        for k in ("q", "c", "model", "size", "ext")
+        for k in ("q", "c", "model", "size", "ext", "letter", "sort")
         if request.args.get(k, "").strip()
     }
     cats = categories()
@@ -368,8 +591,14 @@ def files():
         args["ext"] = "jar"
     if args.get("ext", "").lower() == "otb":
         args.update(ext="wbmp", size="72x14")
+    g.db.create_function("initial", 1, initial)
     for k, v in args.items():
-        if k in ["q", "model"]:
+        if k == "sort":
+            continue
+        if k == "letter":
+            cond.append("initial(title)=?")
+            vals.append(v.upper())
+        elif k in ["q", "model"]:
             cond.append(
                 "instr(fold("
                 + ("title||' '||info||' '||body" if k == "q" else "models")
@@ -381,15 +610,31 @@ def files():
             vals.append(v.lower().replace("х", "x").replace("×", "x"))
     g.db.create_function("fold", 1, str.casefold)
     n = 4 if g.v == "w" else 12
+    ordering = "(size='72x14'), id desc"
+    if "letter" in args:
+        ordering = "fold(title),id"
+    elif args.get("sort") == "new":
+        ordering = "id desc"
+    elif args.get("sort") == "top":
+        cond.append("downloads>0")
+        ordering = "downloads desc,id desc"
     items = sql(
         "select * from files where "
         + (" and ".join(cond) or "1")
-        + " order by (size='72x14'), id desc limit ? offset ?",
+        + " order by "
+        + ordering
+        + " limit ? offset ?",
         *vals,
         n + 1,
         offset(),
     ).fetchall()
     title = next((c["name"] for c in cats if str(c["id"]) == args.get("c")), "Загрузки")
+    title = {"top": "Чаще скачивают", "new": "Новые файлы"}.get(args.get("sort"), title)
+    folder_url = None
+    if "c" in args:
+        folder_url = url("/folders", c=args["c"], ext=args.get("ext", ""))
+        if "letter" in args:
+            title += " / " + args.get("ext", "").upper() + " / " + args["letter"]
     rows = (
         []
         if g.v == "h"
@@ -398,11 +643,14 @@ def files():
             for f in items[:n]
         ]
     )
+    if folder_url and g.v != "h":
+        rows.insert(0, ("Папки А–Я", folder_url))
     return page(
         title,
         more(rows, items, n, args or {"all": 1}),
         "" if items else "Ничего не найдено",
         catalog=True,
+        folder_url=folder_url,
         logo_grid=bool(items) and all(f["size"] == "72x14" for f in items[:n]),
         cats=cats,
         files=items[:n],
@@ -488,7 +736,11 @@ def download(i, ext):
     return send_file(
         path,
         mimetype=MIME[ext],
-        download_name=f"signal-{i}." + ext,
+        download_name=(
+            re.sub(r"[^\w .-]", "_", f["title"])[:50] + "." + ext
+            if ext in ("mid", "mp3", "mmf", "3gp")
+            else f"signal-{i}." + ext
+        ),
         as_attachment=ext != "wbmp",
     )
 
@@ -758,20 +1010,11 @@ def admin():
         op = value("op")
         i = request.form.get("id", type=int)
         if op == "upload":
-            need("select id from categories where id=?", i)
-            for f in sorted(
-                request.files.getlist("files"),
-                key=lambda f: f.filename.lower().endswith(".jad"),
-            ):
-                try:
-                    sql("savepoint upload")
-                    result = add(g.db, i, f.filename, f.read(8 * 1024**2 + 1))
-                except (BadRequest, sqlite3.IntegrityError):
-                    sql("rollback to upload")
-                    result = "Отклонён"
-                finally:
-                    sql("release upload")
-                results.append(f.filename + " — " + result)
+            if i != 0:
+                need("select id from categories where id=?", i)
+            results = import_files(
+                g.db, request.files.getlist("files"), i, request.form.get("profile", "")
+            )
         elif op in ["category", "rename"]:
             try:
                 name = value("name", 32)

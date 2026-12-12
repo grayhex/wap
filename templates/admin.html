@@ -2,10 +2,19 @@
 {% macro action(op,i=0) %}{{csrf()}}<input type="hidden" name="op" value="{{op}}"><input type="hidden" name="id" value="{{i}}">{% endmacro %}
 {% macro select(key,chosen=0) %}<select name="{{key}}" aria-label="Категория">{% for c in cats %}<option value="{{c.id}}" {{'selected' if chosen==c.id}}>{{c.name}}</option>{% endfor %}</select>{% endmacro %}
 <section><h2>Добавить файлы</h2>
-<form enctype="multipart/form-data" method="post" class="stack">{{csrf()}}<input type="hidden" name="op" value="upload">{{select('id')}}
-<label class="drop" id="drop">Перетащите файлы сюда или выберите на устройстве<input required name="files" type="file" multiple><small id="status">До 8 МБ на файл, 32 МБ за раз</small></label>
+<form enctype="multipart/form-data" method="post" class="stack">{{csrf()}}<input type="hidden" name="op" value="upload"><label>Куда добавить<select name="id"><option value="0">Определить по формату</option>{% for c in cats %}<option value="{{c.id}}">{{c.name}}</option>{% endfor %}</select></label>
+<label>Видео при загрузке<select name="profile" id="profile">
+<option value="">Оставить как есть</option>
+<option value="small">3GP · 128×96 · H.263 · 10 кадров/с</option>
+<option value="qcif">3GP · 176×144 · H.263 · 12 кадров/с</option>
+<option value="qvga">3GP · 320×240 · MPEG-4 · 15 кадров/с</option>
+</select></label>
+<small>Один ролик MP4, MOV, AVI, MKV, WebM или 3GP до 96 МиБ и 6 минут. При конвертации сохраняется только 3GP.</small>
+<small>Один ZIP до 32 МиБ распакуется автоматически. Папки по формату и алфавиту появятся в каждом разделе. Имена в UTF-8 или CP866.</small>
+<label class="drop" id="drop">Перетащите файлы сюда или выберите на устройстве<input required name="files" type="file" multiple><small id="status">Обычные файлы до 8 МиБ каждый, до 32 МиБ за раз</small></label>
 <button>Опубликовать</button></form>
-{% for r in results %}<p>{{r}}</p>{% endfor %}</section>
+{% if results %}<details open><summary>Отчёт · {{results|length}}</summary>
+<div class="report">{% for r in results %}<div>{{r}}</div>{% endfor %}</div></details>{% endif %}</section>
 {% macro quick(op,i,label) %}<form method="post">{{action(op,i)}}<button class="sub">{{label}}</button></form>{% endmacro %}
 <section class="manage"><details><summary>Категории</summary>
 <form method="post">{{action('category')}}<input name="name" required placeholder="Новая категория"><button>Добавить</button></form>

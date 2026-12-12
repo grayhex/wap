@@ -170,6 +170,17 @@ def inspect(raw, ext):
             ]
             if k in fields
         )[:320]
+    elif ext == "mid":
+        check(raw[:4] == b"MThd" and len(raw) >= 22)
+        length, kind, count, division = struct.unpack(">IHHH", raw[4:14])
+        check(length >= 6 and kind <= 2 and 0 < count <= 256 and division != 0)
+        pos = 8 + length
+        for _ in range(count):
+            check(raw[pos : pos + 4] == b"MTrk")
+            chunk = int.from_bytes(raw[pos + 4 : pos + 8])
+            pos += 8 + chunk
+            check(chunk >= 4 and pos <= len(raw))
+        info = f"MIDI {kind} · дорожек {count}"
     elif ext == "thm":
         with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as t:
             check(
@@ -191,7 +202,6 @@ def inspect(raw, ext):
                 {
                     "mp3": (b"ID3", b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"),
                     "mmf": b"MMMD",
-                    "mid": b"MThd",
                     "sis": (bytes.fromhex("19040010"), bytes.fromhex("7a1a2010")),
                     "sisx": bytes.fromhex("7a1a2010"),
                     "py": b"# PyS60",
@@ -249,7 +259,7 @@ def add(db, cat, name, raw, title="", body="", root=ROOT):
     )
     if size == "72x14" and ext == "wbmp":
         models = "Nokia 3310 (OTA);Siemens ME45 (просмотр)"
-    title = title or info.split(" · ")[0] or Path(name).stem
+    title = title or (info.split(" · ")[0] if ext == "jar" else Path(name).stem)
     check(title.strip())
     db.execute(
         "insert into files(cat,title,body,hash,ext,bytes,size,info,models,preview) values(?,?,?,?,?,?,?,?,?,?)",

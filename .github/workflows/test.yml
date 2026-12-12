@@ -23,6 +23,10 @@ jobs:
         with:
           persist-credentials: false
       - run: |
+          if ! command -v ffmpeg >/dev/null || ! test -f /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          fi
           python3 -m venv .venv
           .venv/bin/pip install -r requirements.txt
           .venv/bin/python -m unittest discover -s tests -v
