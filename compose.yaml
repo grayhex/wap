@@ -1,14 +1,27 @@
 services:
   app:
     build: .
+    image: gprs-club-local:latest
     restart: unless-stopped
     volumes:
       - content:/data
+      - cache:/cache:ro
     environment:
-      DOMAIN: ${DOMAIN:?set DOMAIN}
+      FEED_DIR: /cache
+      DOMAIN: ${DOMAIN:-gprs-club.ru}
       SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}
     networks: [backend]
+  feeds:
+    image: gprs-club-local:latest
+    pull_policy: never
+    restart: unless-stopped
+    command: python feeds.py
+    environment:
+      FEED_DIR: /cache
+    volumes:
+      - cache:/cache
+    networks: [outbound]
   edge:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -17,8 +30,8 @@ services:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
     environment:
-      DOMAIN: ${DOMAIN}
-      WAP_DOMAIN: ${WAP_DOMAIN:?set WAP_DOMAIN}
+      DOMAIN: ${DOMAIN:-gprs-club.ru}
+      WAP_DOMAIN: ${WAP_DOMAIN:-wap.gprs-club.ru}
       NO_PROXY: app,localhost,127.0.0.1
       no_proxy: app,localhost,127.0.0.1
     volumes:
@@ -42,11 +55,13 @@ services:
     network_mode: service:gateway
     depends_on: [gateway,edge]
 networks:
+  outbound: {}
   ingress: {}
   backend:
     internal: true
   radio:
     internal: true
 volumes:
+  cache:
   content:
   certs:

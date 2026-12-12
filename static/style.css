@@ -568,3 +568,10 @@ h2 .down {
     margin-left: 2px;
   }
 }
+.single.reader p {
+  margin: 0 auto;
+  padding: 1em;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  max-width: 40em;
+}

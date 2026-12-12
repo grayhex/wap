@@ -1,0 +1,23 @@
+{% macro icon(id) %}{% if graphics %}<img src="/static/{{id}}.png" width="16" height="16" alt=""/> {% endif %}{% endmacro %}
+{% macro entry(id,href,label,n,key) %}<div>{{icon(id)}}<a accesskey="{{key}}" href="{{href}}">{{label}}</a> <span>[{{n}}]</span></div>{% endmacro %}
+<p class="bar">Добро пожаловать</p>
+<p class="quick">
+<a accesskey="1" href="{{u('/files')}}">Бесплатные загрузки [{{total}}]</a><br/>
+<a href="{{u('/files',c=1)}}">Java-игры</a> | <a href="{{u('/files',c=4)}}">Мелодии</a> | <a href="{{u('/files',c=5)}}">Обои</a><br/>
+<a accesskey="2" href="{{u('/search')}}">Поиск</a> · <a href="{{u('/tools/phones')}}">Мой телефон</a>
+</p>
+<p class="logo">{% if graphics %}<img src="/static/club-logo.png" width="138" height="32" alt="GPRS club"/>{% else %}GPRS club{% endif %}</p>
+<div class="sky">
+<div>{{icon('rss')}}<b><a href="{{u('/journal')}}">Новости клуба</a></b> <span>[{{counts.articles}}]</span></div>
+<div>{{icon('ruby')}}{% if g.user %}<a href="{{u('/account')}}">Кабинет</a> | <a href="{{u('/mail')}}">Письма +{{g.unread}}</a>{% else %}<a href="{{u('/login')}}">Вход</a> | <a href="{{web}}/register?v=h">Регистрация</a>{% endif %}</div>
+<div>{{icon('fresh')}}<a accesskey="3" href="{{u('/files',sort='new')}}">Новинки загрузок</a></div>
+{{entry('i11',u('/tools'),'Сервисы',tools_count,4)}}
+</div>
+<div class="club">
+{% for i in [1,0,2,3] %}{% set label,href,n=community[i] %}{{entry(['pad','i10','i6','i11'][i],href,label,n,loop.index+4)}}{% endfor %}
+{{entry('reader',u('/books'),'Библиотека',counts.books,9)}}
+{{entry('i13',u('/sites'),'Каталог сайтов',counts.links,0)}}
+</div>
+{% if channels %}<div class="sky">
+{% for kind,name,n in channels %}<div>{{icon({'weather':'i5','news':'rss','stars':'i7','jokes':'i9'}[kind])}}<a href="{{u('/feeds/'~kind)}}">{{name}}</a> <span>[{{n}}]</span></div>{% endfor %}
+</div>{% endif %}

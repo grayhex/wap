@@ -119,9 +119,11 @@ class Portal(unittest.TestCase):
         self.client.get(profile)
         pin = re.search("[0-9]{8}", self.post("/pin").text)[0]
         phone = app.test_client()
-        with patch.dict(os.environ, DOMAIN="signal.test"):
+        with patch.dict(os.environ, DOMAIN="gprs-club.test"):
             self.assertEqual(phone.post("/admin", data={}).status_code, 403)
-            self.assertTrue(phone.get("/").location.startswith("https://signal.test/"))
+            self.assertTrue(
+                phone.get("/").location.startswith("https://gprs-club.test/")
+            )
             r = phone.post("/login?v=w", data={"pin": pin})
             self.assertEqual(
                 phone.post("/login?v=w", data={"pin": pin}).status_code, 403
@@ -135,7 +137,8 @@ class Portal(unittest.TestCase):
                 303,
             )
             self.assertIn(
-                "Телефон", self.client.get("/chat", base_url="https://signal.test").text
+                "Телефон",
+                self.client.get("/chat", base_url="https://gprs-club.test").text,
             )
             phone.post("/logout" + path, data={"csrf": token})
             self.assertEqual(
@@ -388,7 +391,7 @@ class Portal(unittest.TestCase):
         for v in ["x", "w"]:
             home = self.client.get("/?v=" + v)
             self.assertNotIn(b"<script", home.data)
-            self.assertIn("Меню", home.text)
+            self.assertIn("Меню" if v == "w" else "Добро пожаловать", home.text)
             search = self.client.get("/search?v=" + v)
             fields = [
                 n
@@ -408,3 +411,165 @@ class Portal(unittest.TestCase):
         self.assertEqual(img.mimetype, "image/vnd.wap.wbmp")
         self.assertEqual(len(img.data), 81)
         img.close()
+
+    def test_graphics_brand_and_navigation(self):
+        for v in ("h", "x", "w"):
+            home = self.client.get("/?v=" + v)
+            self.assertIn("GPRS club", home.text)
+            self.assertNotIn("Сигнал", home.text)
+            self.assertNotIn("MIDI по алфавиту", home.text)
+            self.assertNotIn("/folders?", home.text)
+            self.assertIn("/folders?", self.client.get(f"/files?c=4&v={v}").text)
+            self.assertIn("MIDI [", self.client.get(f"/folders?c=4&v={v}").text)
+            if v == "h":
+                continue
+            images = ET.fromstring(home.data).findall(".//{*}img")
+            self.assertGreaterEqual(len(images), 10)
+            for image in images:
+                response = self.client.get(image.attrib["src"])
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    response.mimetype, "image/png" if v == "x" else "image/vnd.wap.wbmp"
+                )
+                response.close()
+            lite = self.client.get(f"/?v={v}&lite=1")
+            self.assertNotIn("<img", lite.text)
+            self.assertIn("lite=1", lite.text)
+        self.assertIn("GPRS club", self.client.get("/d/11.jad").text)
+        self.assertEqual(
+            self.client.get("/pic/2.wbmp").data, Path("seed/night.wbmp").read_bytes()
+        )
+        raw = self.client.get("/pic/12.wbmp").data
+        self.assertEqual(len(raw), 4 + (raw[2] + 7) // 8 * raw[3])
+        self.assertLessEqual(raw[2], 96)
+        self.assertLessEqual(raw[3], 54)
+        self.assertEqual(
+            self.client.get(
+                "/",
+                headers={
+                    "User-Agent": "SonyEricssonK790i",
+                    "Accept": "text/vnd.wap.wml,*/*",
+                },
+            ).mimetype,
+            "application/vnd.wap.xhtml+xml",
+        )
+
+    def test_account_guest_and_mail(self):
+        self.register()
+        self.client.get("/account")
+        self.assertEqual(self.post("/guest", msg="Всем привет").status_code, 303)
+        self.assertIn(
+            "Гостевая [1]",
+            "".join(ET.fromstring(self.client.get("/?v=x").data).itertext()),
+        )
+        self.assertIn("Всем привет", self.client.get("/guest?v=w").text)
+        first = self.client
+        self.client = app.test_client()
+        self.client.get("/register")
+        self.assertEqual(
+            self.post("/register", name="Второй", pw="abcdefgh").status_code, 303
+        )
+        self.client.get("/user/1")
+        self.assertEqual(self.post("/mail/1", msg="Приватно & $ok").status_code, 303)
+        self.assertIn("Приватно", self.client.get("/mail/1").text)
+        self.assertNotIn("Приватно", app.test_client().get("/user/1").text)
+        self.assertEqual(app.test_client().get("/mail/1").status_code, 403)
+        self.client = app.test_client()
+        self.client.get("/register")
+        self.post("/register", name="Третий", pw="abcdefgh")
+        self.assertNotIn("Приватно", self.client.get("/mail/1").text)
+        self.assertNotIn("Приватно", self.client.get("/mail/2").text)
+        self.client = first
+        self.assertIn("новых 1", self.client.get("/mail").text)
+        self.assertIn("Приватно", self.client.get("/mail/2").text)
+        self.assertIn("новых 0", self.client.get("/mail").text)
+        self.assertEqual(self.post("/star/file/12").status_code, 303)
+        self.assertEqual(self.post("/star/article/1").status_code, 303)
+        self.assertIn("Закат над озером", self.client.get("/favorites").text)
+        self.post("/star/file/12")
+        self.assertNotIn("Закат над озером", self.client.get("/favorites").text)
+        self.admin()
+        self.assertNotIn("Приватно", self.client.get("/admin").text)
+        self.post("/admin", op="block", id="1")
+        self.assertIn("Гостевая [0]", re.sub("<[^>]+>", "", self.client.get("/").text))
+
+    def test_library_on_all_devices(self):
+        from books import chunks
+
+        self.admin()
+        body = "Первая строка\n" + ("Солнце вышло из-за туч. " * 250) + "Конец."
+        self.assertEqual("".join(chunks(body)), body)
+        raw = body.encode("cp1251")
+        fb2 = """<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info><book-title>Туман</book-title><author><first-name>Иван</first-name></author></title-info></description><body><section><p>Тест <emphasis>книги</emphasis>.</p></section></body></FictionBook>""".encode()
+        files = [
+            (io.BytesIO(raw), "Заря.txt"),
+            (io.BytesIO(body.encode()), "repeat.txt"),
+            (io.BytesIO(fb2), "ok.fb2"),
+            (io.BytesIO(b"<!DOCTYPE test><FictionBook/>"), "bad.fb2"),
+        ]
+        r = self.post("/admin", op="books", books=files)
+        for label in ("Добавлена книга", "Дубликат", "Проверьте файл TXT"):
+            self.assertIn(label, r.text)
+        with connect() as db:
+            i = db.execute("select id from books where title='Заря'").fetchone()[0]
+        self.assertIn("Туман", self.client.get("/books?q=ИВАН").text)
+        self.assertIn("Тест книги.", self.client.get(f"/book/{i + 1}").text)
+        self.post("/admin", op="book", id=i, title="Заря", author="Лев")
+        admin = self.client
+        self.client = app.test_client()
+        self.register()
+        self.client.get("/account")
+        self.post(f"/mark/{i}/2")
+        self.assertIn("pos=2", self.client.get("/favorites").text)
+        pin = re.search("[0-9]{8}", self.post("/pin").text)[0]
+        phone = app.test_client()
+        token = re.search(
+            r"s=([A-Za-z0-9_-]{22})", phone.post("/login?v=w", data={"pin": pin}).text
+        )[1]
+        for v in ("w", "x"):
+            for path in (
+                "/account",
+                "/favorites",
+                "/books",
+                f"/book/{i}",
+                "/mail",
+                "/community",
+                f"/mark/{i}/2",
+            ):
+                r = phone.get(f"{path}?v={v}&s={token}")
+                self.assertEqual(r.status_code, 200)
+                ET.fromstring(r.data)
+            self.assertIn("pos=2", phone.get(f"/favorites?v={v}&s={token}").text)
+        self.assertEqual(self.client.get(f"/book/{i}?pos=-1").status_code, 404)
+        self.client = admin
+        for book in (i, i + 1):
+            self.post("/admin", op="unbook", id=book)
+        self.assertEqual(self.client.get(f"/book/{i}").status_code, 404)
+        self.assertNotIn("Заря", phone.get(f"/favorites?v=w&s={token}").text)
+
+    def test_feeds_offline_and_moderation(self):
+        import feeds
+
+        raw = b"<rss><channel><item><title>A &amp; B</title><link>https://lenta.ru/news/test</link><description><![CDATA[<em>Hello</em> $text]]></description></item><item><title>bad</title><link>https://lenta.ru.example/</link></item></channel></rss>"
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch.object(feeds, "CACHE", Path(temp)),
+        ):
+            with patch.object(feeds, "fetch", return_value=raw):
+                feeds.update("news")
+            self.assertEqual(len(feeds.cached("news")["items"]), 1)
+            with (
+                self.assertLogs("feeds", level="WARNING"),
+                patch.object(feeds, "fetch", side_effect=TimeoutError()),
+            ):
+                feeds.update("news")
+            self.assertTrue(feeds.cached("news")["failed"])
+            self.assertIn("Hello $$text", self.client.get("/feeds/news/0?v=w").text)
+            self.assertIn("архив", self.client.get("/feeds/news").text)
+            self.assertIn("Новости [1]", self.client.get("/feeds?v=x").text)
+            self.assertEqual(self.client.get("/feeds/unknown").status_code, 404)
+            self.admin()
+            self.post("/admin", op="toggle", kind="news")
+            self.assertEqual(self.client.get("/feeds/news/0").status_code, 404)
+            self.post("/admin", op="toggle", kind="news")
+            self.assertIn("A &amp; B", self.client.get("/feeds/news").text)

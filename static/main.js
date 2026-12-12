@@ -20,7 +20,7 @@ for (const [key, fallback] of [
   let value = fallback;
   try {
     value =
-      localStorage[key] ||
+      localStorage["gprs-club-" + key] ||
       (key === "skin" && localStorage.theme === "dark" ? "dark" : fallback);
   } catch {}
   for (const button of choices) {
@@ -28,7 +28,7 @@ for (const [key, fallback] of [
     button.onclick = () => {
       appearance(key, button.dataset[key]);
       try {
-        localStorage[key] = button.dataset[key];
+        localStorage["gprs-club-" + key] = button.dataset[key];
       } catch {}
     };
   }

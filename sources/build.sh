@@ -15,7 +15,7 @@ for name in Guess Counter; do
 Manifest-Version: 1.0
 MIDlet-Name: $name
 MIDlet-Version: 1.0.0
-MIDlet-Vendor: Signal
+MIDlet-Vendor: GPRS club
 MIDlet-1: $name, , $name
 MicroEdition-Profile: MIDP-2.0
 MicroEdition-Configuration: CLDC-1.1
