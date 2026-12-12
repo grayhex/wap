@@ -1,0 +1,52 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    volumes:
+      - content:/data
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN}
+      SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}
+    networks: [backend]
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+      WAP_DOMAIN: ${WAP_DOMAIN:?set WAP_DOMAIN}
+      NO_PROXY: app,localhost,127.0.0.1
+      no_proxy: app,localhost,127.0.0.1
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certs:/data
+    networks: [default,backend,radio]
+  gateway:
+    profiles: [wap]
+    build: deploy
+    restart: unless-stopped
+    command: /usr/sbin/bearerbox -v 2 /etc/kannel/kannel.conf
+    ports:
+      - "${WAP_BIND:-127.0.0.1}:9200:9200/udp"
+      - "${WAP_BIND:-127.0.0.1}:9201:9201/udp"
+    networks: [radio,ingress]
+  wapbox:
+    profiles: [wap]
+    build: deploy
+    restart: unless-stopped
+    command: /usr/sbin/wapbox -v 2 /etc/kannel/kannel.conf
+    network_mode: service:gateway
+    depends_on: [gateway,edge]
+networks:
+  ingress: {}
+  backend:
+    internal: true
+  radio:
+    internal: true
+volumes:
+  content:
+  certs:

@@ -1,0 +1,98 @@
+{
+  "Symbian S60": [
+    [
+      "X-plore · файлы и архивы, S60 3rd/5th",
+      "https://www.lonelycatgames.com/apps/xplore-symbian"
+    ],
+    [
+      "PyS60 · Python для S60",
+      "https://sourceforge.net/projects/pys60/"
+    ],
+    [
+      "s2putty · SSH, S60 3rd",
+      "https://github.com/shinovon/s2putty/releases/tag/v1.6.1"
+    ],
+    [
+      "FShell · оболочка, исходники",
+      "https://github.com/d3ru/FShell"
+    ],
+    [
+      "NanoCounter · счётчик, 9.4–Belle",
+      "https://github.com/vitalii17/NanoCounter/releases/tag/v0.1.1"
+    ],
+    [
+      "RotateIt · поворот, 9.4/Anna/Belle",
+      "https://github.com/vitalii17/RotateIt/releases/tag/v0.2.1"
+    ],
+    [
+      "FileList · файлы, Symbian^3",
+      "https://github.com/ltomuta/filelist"
+    ],
+    [
+      "ScummVM · ищите старые сборки S60",
+      "https://www.scummvm.org/"
+    ]
+  ],
+  "Java ME · MIDP 2": [
+    [
+      "MapNav · карты и GPS, CLDC 1.1",
+      "https://github.com/magdel/MapNav/releases/tag/4.8.18"
+    ],
+    [
+      "GPSTest · проверка Location API",
+      "https://github.com/shinovon/GPSTest/releases/tag/v1.0.1"
+    ],
+    [
+      "MahoRasp · расписания, нужен интернет",
+      "https://github.com/shinovon/MahoRasp/releases/tag/v1.1.1"
+    ],
+    [
+      "MahoLichki · электрички, CLDC 1.1",
+      "https://github.com/shinovon/MahoLichki/releases/tag/v1.1.5"
+    ],
+    [
+      "BlueWAP · веб через Bluetooth",
+      "https://github.com/gtrxAC/BlueWAP/releases/tag/v1.5"
+    ],
+    [
+      "ExportRMS · экспорт хранилища",
+      "https://github.com/shinovon/ExportRMS/releases/tag/v2.1.0"
+    ],
+    [
+      "MPGram · нужен свой сервер",
+      "https://github.com/shinovon/mpgram-client"
+    ],
+    [
+      "MahoMaps · карты для Java ME",
+      "https://github.com/mahomaps/mm-v1/releases/tag/1.2.4"
+    ],
+    [
+      "Opera Mini · сайт, Java-сборка не подтверждена",
+      "https://www.opera.com/mobile/mini"
+    ]
+  ],
+  "Ранние Java · MIDP 1": [
+    [
+      "MD5 Benchmark · тест скорости, CLDC 1.0",
+      "https://github.com/shinovon/MD5BenchmarkJ2ME/releases/tag/2.0.0"
+    ],
+    [
+      "Brainfuck J2ME · интерпретатор, CLDC 1.0",
+      "https://github.com/shinovon/BrainfuckJ2ME/releases/tag/0.3.2"
+    ]
+  ],
+  "Без Java · с ПК": [
+    [
+      "Gammu · SMS и контакты",
+      "https://wammu.eu/gammu/"
+    ],
+    [
+      "Gammu · совместимые телефоны",
+      "https://wammu.eu/phones/"
+    ],
+    [
+      "gnokii · старые Nokia",
+      "https://www.gnokii.org/"
+    ]
+  ]
+}
