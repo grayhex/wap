@@ -571,6 +571,23 @@ class Portal(unittest.TestCase):
             self.assertFalse(list(folder.glob("*.jar")))
             self.post("/admin", op="unpublish", id=row[0])
 
+    def test_wap_switch_from_html_only_pages(self):
+        from html import unescape
+
+        self.admin()
+        for path in ("/admin?v=h&fc=1&fq=private", "/register?v=h"):
+            with self.subTest(path=path):
+                footer = self.client.get(path).text.split("<footer>")[-1]
+                links = re.findall(r'href="([^"]+)">WAP&#160;', footer)
+                targets = [unescape(link) for link in links]
+                self.assertEqual(targets, ["/?v=x&view=1", "/?v=w"])
+                for target in targets:
+                    response = self.client.get(target)
+                    self.assertEqual(response.status_code, 200)
+                    ET.fromstring(response.data)
+        for mode in ("x", "w"):
+            self.assertEqual(self.client.get("/admin?v=" + mode).status_code, 403)
+
     def test_modes_keep_catalog_and_login(self):
         from urllib.parse import parse_qs, urlsplit
 

@@ -191,6 +191,13 @@ def switch_version(mode):
         for k, v in request.args.items()
         if k not in ("v", "view", "s", "csrf", "grant", "pin", "pw")
     }
+    path = request.path
+    # Mode links issue GET requests. Leave CMS filters and form state behind.
+    if (request.url_rule and "GET" not in request.url_rule.methods) or (
+        mode != "h" and path in ("/admin", "/register")
+    ):
+        path = "/"
+        args = {}
     for field in ("genre", "from_genre"):
         if args.get(field) and not args[field].isascii():
             args[field] = sections.slug(args[field])
@@ -207,7 +214,7 @@ def switch_version(mode):
         args["s"] = g.ticket
     if mode == "h":
         args.pop("lite", None)
-    return request.path + ("?" + urlencode(args) if args else "")
+    return path + ("?" + urlencode(args) if args else "")
 
 
 def default_order(section):
