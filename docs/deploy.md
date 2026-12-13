@@ -1,5 +1,7 @@
 # Запуск GPRS club
 
+На сервере с хостовым Nginx и Certbot используйте [отдельный профиль VDS](vds.md).
+
 ## Локальная разработка
 
 Нужны Python 3.12, FFmpeg с ffprobe, prlimit и шрифт DejaVu Sans Bold. В Debian/Ubuntu системные пакеты называются ffmpeg, util-linux и fonts-dejavu-core. Docker устанавливает их при сборке. Из корня проекта выполните
@@ -13,7 +15,7 @@ python3 -m venv .venv
 
 Открыть http://127.0.0.1:5050/ . Для локальной админки задайте ADMIN_PASSWORD в окружении процесса. Прямой запуск предназначен только для loopback. База и загруженные файлы лежат в data/. Для разового заполнения лент запустите `.venv/bin/python feeds.py --once` из того же каталога. Тесты создают временную базу. CI запускает один job на PR с изменениями приложения, отменяет устаревшие запуски, использует только checkout и unittest.
 
-## VPS
+## Автономный VPS
 
 Нужны Docker с Compose v2 и два DNS-имени с прямой записью на сервер. У WAP-домена не должно быть принудительного HTTPS, включая HSTS родительского домена. Открыть TCP 80 и 443. По умолчанию используются gprs-club.ru и wap.gprs-club.ru. При необходимости измените оба имени. Генерируйте .env один раз, храните отдельно от Git.
 
@@ -53,7 +55,7 @@ sh deploy/backup.sh
 
 ```sh
 docker compose build app
-docker compose run --rm --no-deps -T app tar -C /data -xzf - < gprs-club-backup.tar.gz
+sh deploy/restore.sh gprs-club-backup.tar.gz
 docker compose --profile wap up -d --build
 docker compose exec app python -c "from app import connect; print(connect().execute('pragma integrity_check').fetchone()[0])"
 ```

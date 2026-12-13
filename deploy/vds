@@ -1,0 +1,36 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+export COMPOSE_FILE=compose.yaml:compose.vds.yaml
+export COMPOSE_PARALLEL_LIMIT=1
+case "${1:-}" in
+    backup|restore)
+        task=$1
+        shift
+        exec sh "deploy/$task.sh" "$@"
+        ;;
+    update)
+        # Run after updating the checkout. Back up before any new app can migrate.
+        sh deploy/backup.sh "${2:-}"
+        docker compose build
+        exec docker compose up -d --no-build --force-recreate --wait --wait-timeout 180
+        ;;
+    wsp)
+        gateway=$(docker compose --profile wap ps -q gateway)
+        test -n "$gateway" || { echo "Профиль wap не запущен" >&2; exit 1; }
+        domain=$(docker compose exec -T edge printenv WAP_DOMAIN)
+        image=$(docker inspect -f '{{.Image}}' "$(docker compose ps -q app)")
+        exec docker run -i --rm --network "container:$gateway" "$image" python - "$domain" < tests/wsp.py
+        ;;
+    rss)
+        services=$(docker compose ps --status running --services)
+        test -n "$services" || exit 1
+        for service in $services; do
+            docker compose exec -T "$service" sh -c 'awk -v service="$1" "$2" /proc/[0-9]*/status' sh "$service" "$(cat deploy/rss.awk)"
+        done | awk '{ printf "%-10s %.1f MiB\n", $1, $2/1024; total+=$2 }
+                    END { printf "%-10s %.1f MiB RSS\n", "Total", total/1024 }'
+        ;;
+    *)
+        exec docker compose "$@"
+        ;;
+esac

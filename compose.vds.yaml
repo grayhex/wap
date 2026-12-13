@@ -1,0 +1,102 @@
+# docker compose -f compose.yaml -f compose.vds.yaml [--profile wap] up -d --build
+x-small: &small
+  logging:
+    driver: local
+    options:
+      max-size: "5m"
+      max-file: "3"
+  pids_limit: 64
+  security_opt: [no-new-privileges:true]
+
+x-probe: &probe
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  start_period: 15s
+  start_interval: 3s
+
+services:
+  app:
+    <<: *small
+    image: ${COMPOSE_PROJECT_NAME}-portal:local
+    pull_policy: never
+    command:
+      - gunicorn
+      - --no-control-socket
+      - --bind=0.0.0.0:5050
+      - --workers=1
+      - --threads=3
+      - --timeout=120
+      - --graceful-timeout=110
+      - --worker-tmp-dir=/dev/shm
+      - app:app
+    stop_grace_period: 120s
+    mem_limit: 512m
+    memswap_limit: 640m
+    cpus: 1
+    environment:
+      MALLOC_ARENA_MAX: "2"
+      FFMPEG_AS_MB: "512"
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "python", "-c", "import urllib.request as u; assert b'<wml>' in u.urlopen('http://127.0.0.1:5050/?v=w',timeout=3).read()"]
+
+  feeds:
+    <<: *small
+    image: ${COMPOSE_PROJECT_NAME}-portal:local
+    mem_limit: 96m
+    memswap_limit: 128m
+    cpus: 0.25
+    healthcheck:
+      <<: *probe
+      interval: 2m
+      start_period: 2m
+      start_interval: 10s
+      test: ["CMD", "python", "-c", "import os,time; assert time.time()-os.stat('/cache/.heartbeat').st_mtime < 2400"]
+
+  edge:
+    <<: *small
+    ports: !override ["127.0.0.1:8091:8091"]
+    networks: !override [front, backend, radio]
+    volumes: !override
+      - ./deploy/Caddyfile.vds:/etc/caddy/Caddyfile:ro
+    environment:
+      NGINX_IP: ${GPRS_FRONT:-172.30.91}.1
+      GOMEMLIMIT: 40MiB
+      GOMAXPROCS: "1"
+    mem_limit: 80m
+    memswap_limit: 96m
+    cpus: 0.5
+    healthcheck:
+      <<: *probe
+      test:
+        - CMD-SHELL
+        - 'wget -Y off -qO- --header="Host: $$WAP_DOMAIN" "http://127.0.0.1/?v=w" | grep -q "<wml>"'
+
+  gateway:
+    <<: *small
+    ports: !reset []
+    networks: !override [radio]
+    mem_limit: 48m
+    memswap_limit: 64m
+    cpus: 0.25
+    healthcheck:
+      <<: *probe
+      # WSP UDP 9200, 9201 and the wapbox TCP listener on 13002.
+      test: ["CMD-SHELL", "grep -q ':23F0 ' /proc/net/udp && grep -q ':23F1 ' /proc/net/udp && grep -q ':32CA .* 0A ' /proc/net/tcp"]
+
+  wapbox:
+    <<: *small
+    mem_limit: 48m
+    memswap_limit: 64m
+    cpus: 0.25
+    healthcheck:
+      <<: *probe
+      test: ["CMD-SHELL", "grep -q '0100007F:32CA 01 ' /proc/net/tcp"]
+
+networks:
+  front:
+    ipam:
+      config:
+        - subnet: ${GPRS_FRONT:-172.30.91}.0/28
+          gateway: ${GPRS_FRONT:-172.30.91}.1

@@ -8,6 +8,7 @@ import sqlite3
 import stat
 import subprocess
 import tempfile
+import threading
 import zipfile
 import zlib
 from pathlib import Path
@@ -17,6 +18,8 @@ from werkzeug.exceptions import BadRequest
 from catalog import MIME, add
 
 MIB = 1024**2
+VIDEO_MEMORY = int(os.getenv("FFMPEG_AS_MB", "1024")) * MIB
+_video_slot = threading.Lock()
 VIDEO = {
     "mp4": "mov",
     "mov": "mov",
@@ -50,7 +53,7 @@ def run_video(command, args, timeout):
         p = subprocess.run(
             [
                 "prlimit",
-                "--as=1073741824",
+                f"--as={VIDEO_MEMORY}",
                 "--cpu=80",
                 "--fsize=9437184",
                 "--",
@@ -78,6 +81,16 @@ def run_video(command, args, timeout):
 
 
 def convert(stream, ext, profile):
+    # One transcoder per worker. Leave other HTTP threads free for the portal.
+    if not _video_slot.acquire(blocking=False):
+        raise BadRequest("Уже идёт конвертация. Повторите позже")
+    try:
+        return _convert(stream, ext, profile)
+    finally:
+        _video_slot.release()
+
+
+def _convert(stream, ext, profile):
     if profile not in PROFILES:
         raise BadRequest("Неизвестный профиль 3GP")
     w, h, fps, rate, codec = PROFILES[profile]
