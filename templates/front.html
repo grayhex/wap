@@ -1,4 +1,4 @@
 {% if weather %}<p class="quick"><a href="{{u('/feeds/weather')}}">{{weather|xmltext}}</a></p>{% endif %}
 {% if pinned %}<p class="headline">{% if cover and graphics %}<img src="{{cover}}" width="60" alt="" /> {% endif %}<b><a href="{{u('/read/'~pinned.id)}}">{{pinned.title|xmltext}}</a></b><br/>{{pinned.body|truncate(125)|xmltext}}</p>{% endif %}
 {% if headline %}<p class="headline">» <a href="{{u('/feeds/news/0')}}">{{headline|xmltext}}</a></p>{% endif %}
-{% for m in sections %}<div class="line"><a href="{{u('/section/'~m.id)}}">{{m.name|xmltext}} [{{m.n}}]</a></div>{% endfor %}
+{% for m in sections %}<div class="line">{% if graphics %}<img class="rowicon" src="/static/i28.png" alt=""/> {% endif %}<a href="{{u('/section/'~m.id)}}">{{m.name|xmltext}} [{{m.n}}]</a></div>{% endfor %}

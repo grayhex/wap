@@ -13,6 +13,7 @@ TOOLS = {
     "qr": "QR-код",
     "memo": "Заметка с ПК",
     "phones": "Справочник телефонов",
+    "share": "Рекомендовать другу",
 }
 BASIC = set(
     "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà"

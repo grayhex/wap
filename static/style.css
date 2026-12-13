@@ -235,16 +235,14 @@ html {
   min-height: 100%;
 }
 html.dark {
-  --row: #063565;
-  --page: #031d38;
-  --bg: #063565;
-  --strip: #0c427a;
-  --light: #2766a7;
-  --bar: #034889;
-  --deep: #02294e;
-  --line: #1e5484;
-  --muted: #bfd5ed;
+  --row:#191919; --page:#090909; --bg:#111; --strip:#242424;
+  --light:#414141; --bar:#303030; --deep:#181818; --line:#464646;
+  --muted:#c0c0c0; --text:#f4f4f4; --link:#fff; --visited:#d3d3d3;
 }
+.dark a:hover,.dark a:focus-visible {color:#ffd69e}
+.dark .brand.original img {filter:brightness(0) invert(1)}
+.dark body:not(.admin) {box-shadow:none}
+.dark .welcome {text-shadow:none}
 html.red {
   --bg: #fffdfb;
   --row: #fff8f4;
@@ -321,17 +319,17 @@ html[data-font="16"] body:not(.admin) {
 }
 .brand {
   display: block;
-  padding: 4px 0;
-  background: var(--bg);
+  padding: 8px 0;
+  background: transparent;
 }
 .brand img {
-  width: 7.6em;
+  width: 240px;max-height:96px;object-fit:contain;
   height: auto;
   margin: 0 auto;
 }
 .admin .brand img,
 body:not(:has(.welcome)) .brand img {
-  width: 4.7em;
+  width: 120px;max-height:46px;
 }
 nav {
   display: flex;
@@ -435,7 +433,7 @@ h2 i {
   display: inline-block;
   width: 16px;
   height: 16px;
-  background-image: url(icons.png);
+  background-image: url(icons.png?r=2);background-size:448px 16px;
   margin-right: 0.55em;
   vertical-align: -2px;
   image-rendering: pixelated;
@@ -544,6 +542,20 @@ body:not(.admin) details {
   background-position: -208px 0;
 }
 
+.i15 {background-position:-224px 0}
+.i16 {background-position:-240px 0}
+.i17 {background-position:-256px 0}
+.i18 {background-position:-272px 0}
+.i19 {background-position:-288px 0}
+.i20 {background-position:-304px 0}
+.i21 {background-position:-320px 0}
+.i22 {background-position:-336px 0}
+.i23 {background-position:-352px 0}
+.i24 {background-position:-368px 0}
+.i25 {background-position:-384px 0}
+.i26 {background-position:-400px 0}
+.i27 {background-position:-416px 0}
+.i28 {background-position:-432px 0}
 h2 .down {
   background: linear-gradient(var(--light), var(--deep));
   box-shadow: inset 0 1px 2px var(--deep);

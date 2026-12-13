@@ -1,23 +1,25 @@
-{% macro icon(id) %}{% if graphics %}<img src="/static/{{id}}.png" width="16" height="16" alt=""/> {% endif %}{% endmacro %}
+{% macro icon(id) %}{% if graphics %}<img src="/static/{{id}}.png?r=2" width="16" height="16" alt=""/> {% endif %}{% endmacro %}
 {% macro entry(id,href,label,n,key) %}<div>{{icon(id)}}<a accesskey="{{key}}" href="{{href}}">{{label}}</a> <span>[{{n}}]</span></div>{% endmacro %}
-<p class="bar">Добро пожаловать</p>
-<p class="logo">{% if graphics %}<img src="/static/club-logo.png" width="138" height="32" alt="GPRS club"/>{% else %}GPRS club{% endif %}</p>
+<p class="bar">★ Добро пожаловать</p>
+<p class="logo">{% if graphics %}<img src="{{ ('/brand/xd.png' if g.skin=='dark' else '/brand/x.png') if custom_logo else ('/static/club-night.png' if g.skin=='dark' else '/static/club-logo.png?r=2') }}" alt="GPRS club"/>{% else %}GPRS club{% endif %}</p>
 <p class="quick">{% if g.user %}<a href="{{u('/account')}}">Кабинет</a> | <a href="{{u('/mail')}}">Письма +{{g.unread}}</a>{% else %}<a href="{{u('/login')}}">Вход</a> | <a href="{{web}}/register?v=h">Регистрация</a>{% endif %}</p>
 {% include 'front.html' %}
+{% if java %}<p class="quick"><a href="{{u('/files',c=1)}}">Найти игру</a> · <a href="{{u('/files',c=1,sort='new')}}">Новые игры</a> · <a href="{{u('/files',c=1,sort='top')}}">Топ игр</a></p>{% endif %}
 <p class="sub"><a accesskey="1" href="{{u('/files')}}">Загрузки [{{total}}]</a></p>
-{% for c in cats %}<div class="line">{{icon('i'~(c.id if c.id<=8 else 12))}}<a href="{{u('/files',c=c.id)}}">{{c.name|xmltext}}</a> <span>[{{c.n}}]</span></div>{% endfor %}
-<p class="quick"><a accesskey="2" href="{{u('/search')}}">Поиск</a> · <a accesskey="3" href="{{u('/files',sort='new')}}">Новинки</a> · <a href="{{u('/files',sort='top')}}">Хиты</a></p>
+{% for c in cats %}<div class="line">{{icon('i'~(c.id if c.id<=8 else 28))}}<a href="{{u('/files',c=c.id)}}">{{c.name|xmltext}}</a> <span>[{{c.n}}]</span></div>{% endfor %}
+<p class="quick">{{icon('i27')}}<a accesskey="2" href="{{u('/search')}}">Поиск</a> · <a accesskey="3" href="{{u('/files',sort='new')}}">Новинки</a> · <a href="{{u('/files',sort='top')}}">Хиты</a></p>
 <p class="sub"><a accesskey="4" href="{{u('/tools')}}">Сервисы [{{tools_count}}]</a></p>
-{% for slug,name in [('logo','Свой логотип 72×14'),('sms','Счётчик SMS'),('latin','Транслит'),('qr','QR-коды'),('memo','Заметка с ПК')] %}<div>{{icon('i11')}}<a href="{{u('/tools/'~slug)}}">{{name}}</a></div>{% endfor %}
+{% for slug,name in [('logo','Свой логотип 72×14'),('sms','Счётчик SMS'),('latin','Транслит'),('qr','QR-коды'),('memo','Заметка с ПК')] %}<div>{{icon('i'~(14+loop.index))}}<a href="{{u('/tools/'~slug)}}">{{name}}</a></div>{% endfor %}
 <p class="sub">Полезная информация</p>
 <div>{{icon('i12')}}<a href="{{u('/tools/phones')}}">Каталог телефонов</a> [{{phone_count}}]</div>
-<div>{{icon('rss')}}<a href="{{u('/journal')}}">Новости и статьи</a> [{{counts.articles}}]</div>
+<div>{{icon('i20')}}<a href="{{u('/journal')}}">Новости и статьи</a> [{{counts.articles}}]</div>
 {{entry('i13',u('/sites'),'Каталог сайтов',counts.links,0)}}
 {{entry('reader',u('/books'),'Библиотека',counts.books,9)}}
 <p class="quick"><a href="{{u('/books',by='author')}}">Авторы</a> · <a href="{{u('/books',by='title')}}">Названия</a></p>
 {% if channels %}<p class="sub">Ленты</p>
-{% for kind,name,n in channels %}<div>{{icon({'weather':'i5','news':'rss','stars':'i7','jokes':'i9'}[kind])}}<a href="{{u('/feeds/'~kind)}}">{{name}}</a> [{{n}}]</div>{% endfor %}{% endif %}
+{% for kind,name,n in channels %}<div>{{icon({'weather':'i22','news':'i20','stars':'i23','jokes':'i24'}[kind])}}<a href="{{u('/feeds/'~kind)}}">{{name}}</a> [{{n}}]</div>{% endfor %}{% endif %}
 <p class="sub">Общение</p><div class="club">
-{% for label,href,n in community %}{{entry(['i9','i10','i6','i11'][loop.index0],href,label,n,loop.index+4)}}{% endfor %}</div>
+{% for label,href,n in community %}{{entry(['i9','i10','i25','i11'][loop.index0],href,label,n,loop.index+4)}}{% endfor %}</div>
+<div>{{icon('i16')}}<a href="{{u('/tools/share')}}">Рекомендовать другу</a></div>
 <p class="sub">Софт у авторов</p>
-{% for a in groups %}<div>{{icon('i12')}}<a href="{{u('/sites',group=a.i)}}">{{a.section|xmltext}}</a> [{{a.n}}]</div>{% endfor %}
+{% for a in groups %}<div>{{icon('i28')}}<a href="{{u('/sites',group=a.i)}}">{{a.section|xmltext}}</a> [{{a.n}}]</div>{% endfor %}
