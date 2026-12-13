@@ -24,3 +24,4 @@ reader/build.sh
 !branding.py
 !chat.py
 !phones.py
+!sections.py

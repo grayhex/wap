@@ -203,6 +203,8 @@ def render(db, op):
     for size, fmt, data in results:
         title = (name + " " + size).strip()
         result = add(db, cat, title + "." + fmt, data, title=title)
+        if cat == 5 and result.startswith("Добавлено"):
+            db.execute("update files set genre='Обои' where id=last_insert_rowid()")
         if result.startswith("Добавлено") and (
             private or request.form.get("restricted")
         ):

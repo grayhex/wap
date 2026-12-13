@@ -1,23 +1,23 @@
 <!doctype html>
 <html lang="ru" class="{{'cms' if admin_panel else g.skin}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}{% if not home %} — GPRS club{% endif %}</title>
-<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=6"><script src="/static/main.js?r=6" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css?r=6"><script defer src="/static/cms.js?r=6"></script>{% endif %}</head>
+<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=7"><script src="/static/main.js?r=7" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css?r=7"><script defer src="/static/cms.js?r=7"></script>{% endif %}</head>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{g.csrf}}">{% endmacro %}
 {% macro logout() %}<form action="{{u('/logout')}}" method="post">{{csrf()}}<button>Выйти</button></form>{% endmacro %}
 {% macro thumb(f) %}
-{% if f.preview %}<img class="thumb {{'operator' if f.size=='72x14'}}" src="/preview/{{f.id}}" alt="">{% else %}<small>[{{f.ext|upper}}]</small>{% endif %}
+{% if f.preview %}<img class="thumb {{'jar-icon' if f.ext=='jar'}} {{'operator' if f.size=='72x14'}}" src="/preview/{{f.id}}" alt="">{% elif f.ext=="jar" %}<img class="thumb jar-icon" src="/static/{{'game' if f.cat==1 else 'app'}}32.png" alt="">{% else %}<small>[{{f.ext|upper}}]</small>{% endif %}
 {% endmacro %}
 {% macro links() %}
 {% if note %}<p>{{note}}</p>{% endif %}
 {% for label,href in rows %}
-{% if shelf and loop.index==shelf_start %}<h2>Последние поступления</h2>{% endif %}
-<div><a href="{{href}}">{% if thumbs and href in thumbs %}<img class="thumb" src="{{thumbs[href]}}" alt="">{% elif request.path=='/books' and not alphabet %}<img class="rowicon" src="/static/reader.png" alt="">{% elif icons and loop.index<=icons|length %}<img class="rowicon" src="/static/i{{icons[loop.index0]}}.png" alt="">{% endif %}{{label}}</a></div>
+{% if shelf and loop.index==shelf_start %}<h2>Книги</h2>{% endif %}
+<div><a href="{{href}}">{% if thumbs and href in thumbs %}<img class="thumb jar-icon" src="{{thumbs[href]}}" alt="">{% elif request.path=='/books' and not alphabet %}<img class="rowicon" src="/static/reader.png" alt="">{% elif icons and loop.index<=icons|length %}<img class="rowicon" src="/static/i{{icons[loop.index0]}}.png" alt="">{% endif %}{{label}}</a></div>
 {% endfor %}
 {% endmacro %}
 <body class="{{'admin' if request.path=='/admin'}}">
 <header>
 {% if home %}<div class="welcome">ДОБРО ПОЖАЛОВАТЬ</div>{% endif %}
-<a class="brand{{' original' if not custom_logo}}" href="{{u()}}"><img src="{{ ('/brand/hd.png' if g.skin=='dark' else '/brand/h.png') if custom_logo else '/static/gprs.svg?r=6'}}" alt="GPRS club"></a>
+<a class="brand{{' original' if not custom_logo}}" href="{{u()}}"><img src="{{ ('/brand/hd.png' if g.skin=='dark' else '/brand/h.png') if custom_logo else '/static/gprs.svg?r=7'}}" alt="GPRS club"></a>
 <nav><div>
 {% if g.user %}<a href="{{u('/account')}}">{{g.user.name}}</a> | <a class="mail-count" href="{{u('/mail')}}">Письма +{{g.unread}}</a>{% if g.chat %} | <a class="chat-count" href="{{u('/chat')}}">Чат +{{g.new_chat}} · {{g.chat.name|xmltext}}</a>{% endif %}{% else %}<a href="{{u('/login')}}">Вход</a> | <a href="{{u('/register')}}">Регистрация</a>{% endif %}
 </div>
@@ -59,7 +59,7 @@
 {% if catalog %}<details><summary>Поиск и подбор</summary>{% endif %}
 <form class="filter" action="/files">
 <input type="hidden" name="v" value="h">
-{% if request.args.c %}<input type="hidden" name="c" value="{{request.args.c}}">{% endif %}
+{% if request.args.genre %}<input type="hidden" name="genre" value="{{request.args.genre}}">{% endif %}{% if request.args.c %}<input type="hidden" name="c" value="{{request.args.c}}">{% endif %}
 <input name="q" aria-label="Запрос" value="{{request.args.q}}" placeholder="Поиск">
 <select name="model" aria-label="Телефон"><option value="">Все модели</option>{% for m in models %}<option {{'selected' if request.args.get('model',g.user.phone if g.user else '')==m}}>{{m}}</option>{% endfor %}</select>
 <input name="size" aria-label="Разрешение" value="{{request.args.size}}" placeholder="240x320">
@@ -68,7 +68,7 @@
 {% if catalog %}</details>
 {% for f in files %}
 <div class="item">
-<a class="card" href="{{u('/f/'~f.id)}}">{% if f.preview %}{{thumb(f)}}{% elif f.ext in ('jar','sis','sisx','py') %}<img class="thumb" src="/static/app32.png" alt="">{% endif %}{{f.title}}</a><br>
+<a class="card" href="{{u('/f/'~f.id)}}">{% if f.preview %}{{thumb(f)}}{% elif f.ext in ('jar','sis','sisx','py') %}<img class="thumb jar-icon" src="/static/app32.png" alt="">{% endif %}{{f.title}}</a><br>
 <small>{% if f.size %}{{f.size}} / {% endif %}{{f.bytes}} Б{% if f.downloads %} · ↓{{f.downloads}}{% endif %}</small>
 [<a href="/d/{{f.id}}.{{f.ext}}">{{f.ext|upper}}</a>]
 {% if f.size=='72x14' %}[<a href="/d/{{f.id}}.otb">OTB</a>]{% endif %}
@@ -90,8 +90,8 @@
 {% if mono %}<img src="/preview/{{mono}}" alt="WBMP">{% endif %}
 {% include 'portrait.html' %}
 {% if chat_path %}{% include 'room.html' %}{% endif %}
-{% if game_cat %}<form action="/files" class="book-search"><input type="hidden" name="c" value="{{game_cat}}"><input name="q" placeholder="Название игры" required><button>Найти</button></form><h2>Жанры</h2>
-{% elif request.path=='/people' and form %}<form class="book-search" action="/people"><input name="q" value="{{request.args.q}}" placeholder="Ник" maxlength="24"><button>Найти</button></form>
+{% if game_cat %}<form action="/files" class="book-search"><input type="hidden" name="v" value="h"><input type="hidden" name="c" value="{{game_cat}}"><input name="q" placeholder="Название игры" required><button>Найти</button></form><h2>Жанры</h2>
+{% elif request.path=='/people' and form %}<form class="book-search" action="/people"><input type="hidden" name="v" value="h"><input name="q" value="{{request.args.q}}" placeholder="Ник" maxlength="24"><button>Найти</button></form>
 {% elif request.path=='/books' and form %}<form class="book-search" action="/books"><input name="v" type="hidden" value="h"><input type="search" name="q" value="{{request.args.q}}" maxlength="32" aria-label="Автор или название" placeholder="Автор или название"><button>Найти</button></form>
 {% elif form %}<form class="stack{{' send-chat' if chat_path}}" action="{{u(form[2])}}" method="post">{{csrf()}}
 {% for key,label in form[1] %}<label>{{label}}<input type="{{'password' if key=='pw' else 'text'}}" name="{{key}}" required maxlength="{{limit or (48 if key=='msg' and request.path=='/forum' else 120 if key=='msg' else 160)}}"></label>{% endfor %}<button>{{form[0]}}</button></form>{% endif %}

@@ -698,3 +698,4 @@ html.gray {
 .build a {display:inline}
 .software .jar-download {margin-top:5px;border:0;border-top:1px solid var(--line);padding:10px 0 4px}
 .software .jar-download img,.software p:not(.picture) img {display:inline;margin:0 3px 0 0}
+.thumb.jar-icon, .admin .file-row img.jar-icon { width:32px; height:32px; object-fit:contain; flex:none; }

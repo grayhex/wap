@@ -305,7 +305,14 @@ def import_files(db, files, category, profile, kind=0, genre="", restricted=0, g
                     "update files set restricted=?,genre=?,variant=? where id=?",
                     (
                         restricted,
-                        genre or (folder.parent.name[:40] if grouped else "Прочее"),
+                        genre
+                        or (
+                            folder.parent.name[:40]
+                            if grouped
+                            else "Обои"
+                            if dest == 5
+                            else "Прочее"
+                        ),
                         path.stem[:60] if ext == "jar" else "",
                         i,
                     ),

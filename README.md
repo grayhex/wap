@@ -35,6 +35,8 @@ WML показан по реальной разметке и WBMP в облас�
 | :---: | :---: |
 | ![Дерево каталогов и пакетные операции](docs/gprs-club/cms.png) | ![Кадрирование для ME45 и K790](docs/gprs-club/wall.png) |
 
+[Поиск версий по жанру](docs/gprs-club/java-manager.png) · [Подкатегории и сортировка](docs/gprs-club/sorting.png)
+
 [Обои, мелодии и поиск Java-сборок](docs/studios.md) · [Импорт подборок](docs/import.md#управление-сайтом) · [Архивы Java-игр](docs/import.md#java-игры)
 
 ## Библиотека

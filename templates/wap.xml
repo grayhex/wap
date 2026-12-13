@@ -21,6 +21,7 @@
 {% if not home %}<a href="{{u()}}">Домой</a>{% elif g.user %}<a href="{{u('/account')}}">Кабинет · ЛС +{{g.unread}}</a>{% endif %}
 {% if rest or (home and not g.user) %}
 {% if g.user %}<anchor>Выход<go href="{{u('/logout')}}" method="post"><postfield name="csrf" value="{{g.csrf}}"/></go></anchor>{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}
-<br/><a href="{{u(lite=1 if graphics else 0)}}">{{"Без картинок" if graphics else "С картинками"}}</a><br/><a href="/?v=x">XHTML</a> <a href="/?v=h">HTML</a>{% endif %}
+<br/><a href="{{u(lite=1 if graphics else 0)}}">{{"Без картинок" if graphics else "С картинками"}}</a>{% endif %}
+{% if not home or not g.user %}<br/><a href="{{switch_version('x')}}">XHTML</a> <a href="{{switch_version('h')}}">HTML</a>{% endif %}
 {% if rest or (home and not g.user) %}<br/><a href="{{u('/online')}}">{{online}}</a>{% endif %}
 </p></card></wml>

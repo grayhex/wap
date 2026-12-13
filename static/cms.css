@@ -137,3 +137,12 @@ html body.admin button:hover {background:#47359b}
 .admin .drop {display:grid;gap:10px;padding:24px}
 @media(max-width:1050px){.admin .upload-choices{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.admin .upload-choices,.admin .upload-fields{grid-template-columns:1fr}.admin .upload-choices a{padding:10px}}
+.admin .sort-settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end}
+.sort-settings label,.sort-settings select{display:block;width:100%}
+.java-state{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:#f1f7f6;color:#184d45;padding:10px 16px;border-left:3px solid #269987}
+.java-state button.sub{margin-left:auto}
+#java-selection>p{display:flex;flex-wrap:wrap;gap:18px;align-items:center}
+#java-selection label{cursor:pointer}
+#java-selection .jar-icon{width:32px;height:32px;object-fit:contain;flex:none}
+#java-selection fieldset{margin-block:14px}
+#java-selection button:disabled{opacity:.55;cursor:default}

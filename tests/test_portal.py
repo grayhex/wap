@@ -210,8 +210,9 @@ class Portal(unittest.TestCase):
                         img.convert("RGBA").getchannel("A").getextrema(), (0, 255)
                     )
                     if version == "x":
-                        self.assertEqual(img.width, 240)
-                        self.assertLessEqual(img.height, 64)
+                        self.assertEqual(
+                            response.data, guest.get(f"/brand/h{suffix}.png").data
+                        )
         self.assertIn("/brand/w.wbmp", guest.get("/?v=w").text)
         with patch.dict(os.environ, DOMAIN="gprs-club.ru"):
             wbmp = guest.get("/brand/w.wbmp")
@@ -246,7 +247,10 @@ class Portal(unittest.TestCase):
                 ET.fromstring(card.data)
         self.client.get("/preferences?v=x&font=large&skin=green")
         self.assertIn("font:large", self.client.get("/?v=x").text)
-        for path, icon in [("/files?c=1&sort=all", "game32"), ("/files?c=2", "app32")]:
+        for path, icon in [
+            ("/files?c=1&sort=all", "game32"),
+            ("/files?c=2&all=1", "app32"),
+        ]:
             page = ET.fromstring(self.client.get(path + "&v=x").data)
             images = page.findall(".//{*}img")
             self.assertTrue(
@@ -567,6 +571,96 @@ class Portal(unittest.TestCase):
             self.assertFalse(list(folder.glob("*.jar")))
             self.post("/admin", op="unpublish", id=row[0])
 
+    def test_modes_keep_catalog_and_login(self):
+        from urllib.parse import parse_qs, urlsplit
+
+        self.register()
+        root = self.client.get("/")
+        self.assertEqual(root.mimetype, "application/xhtml+xml")
+        self.assertIn("Кабинет", root.text)
+        self.assertEqual(
+            self.client.post("/chat/1?v=x", data={"msg": "X"}).status_code, 403
+        )
+        self.assertEqual(self.post("/chat/1?v=x", msg="WAP").status_code, 303)
+        self.admin()
+        self.assertEqual(self.client.get("/").mimetype, "application/xhtml+xml")
+        self.assertEqual(self.client.get("/admin").mimetype, "text/html")
+        path = "/files?c=1&genre=adventure&p=18&sort=all&view=1&v=x&s=bogus&csrf=no"
+        doc = ET.fromstring(self.client.get(path).data)
+        target = urlsplit(
+            next(a.attrib["href"] for a in doc.findall(".//{*}a") if a.text == "HTML")
+        )
+        self.assertEqual(target.path, "/files")
+        self.assertEqual(
+            parse_qs(target.query),
+            {
+                "c": ["1"],
+                "genre": ["adventure"],
+                "p": ["18"],
+                "sort": ["all"],
+                "v": ["h"],
+            },
+        )
+        card = self.client.get("/f/11?v=h&shot=1&from_c=1")
+        self.assertIn("/f/11?shot=1&amp;from_c=1&amp;v=x&amp;view=1", card.text)
+
+    def test_subcategories_and_order(self):
+        self.admin()
+        guest = app.test_client()
+        self.assertIn("Картинки", guest.get("/").text)
+        self.assertIn("genre=wallpapers", guest.get("/files?c=5").text)
+        for cat, genre, slug in [
+            (1, "Приключения", "adventure"),
+            (2, "Связь", "communication"),
+            (5, "Фото", "photos"),
+        ]:
+            with connect() as db:
+                original = db.execute(
+                    "select id,genre from files where cat=?", (cat,)
+                ).fetchall()
+            try:
+                r = self.post(
+                    f"/admin?fc={cat}",
+                    op="batch",
+                    command="classify",
+                    all_filtered=1,
+                    subgroup=genre,
+                )
+                self.assertEqual(r.status_code, 303)
+                self.assertIn(f"genre={slug}", guest.get(f"/files?c={cat}").text)
+                for key in [slug, genre]:
+                    r = guest.get("/files", query_string={"c": cat, "genre": key})
+                    self.assertIn("/f/", r.text)
+                    self.assertIn(genre, r.text)
+                self.assertIn(
+                    genre, self.client.get(f"/admin?fc={cat}&fg={genre}").text
+                )
+            finally:
+                with connect() as db:
+                    db.executemany(
+                        "update files set genre=? where id=?",
+                        [(name, i) for i, name in original],
+                    )
+        with connect() as db:
+            db.executemany(
+                "insert into books(title,author,hash) values(?,?,?)",
+                [("Первый", "А", "a"), ("Второй", "Я", "b")],
+            )
+        self.assertEqual(
+            self.post(
+                "/admin", op="sorting", sort_4="title", sort_books="author"
+            ).status_code,
+            303,
+        )
+        for version in ("w", "x", "h"):
+            books = self.client.get("/books?v=" + version).text
+            self.assertLess(books.index("Первый"), books.index("Второй"))
+            music = self.client.get("/files?all=1&c=4&v=" + version).text
+            self.assertLess(music.index("MP3"), music.index("SMAF"))
+        self.assertEqual(
+            self.post("/admin", op="sorting", sort_4="invalid").status_code, 400
+        )
+
     def test_browser_profiles_and_phone_cards(self):
         for ua, accept, mime in [
             ("Mozilla/5.0", "text/html,application/xhtml+xml", "application/xhtml+xml"),
@@ -728,6 +822,39 @@ class Portal(unittest.TestCase):
                 )
             ]
         self.assertEqual(len(ids), 100)
+        import variants
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(variants, "SPOOL", Path(tmp)),
+            patch.object(variants, "CACHE", Path(tmp)),
+        ):
+            self.assertEqual(self.post("/admin", op="start_index").status_code, 303)
+            self.assertTrue((Path(tmp) / "prepare").exists())
+            query = "/admin?jc=1&jg=Тест"
+            panel = self.client.get(query).text
+            self.assertEqual(panel.count('name="jars"'), 50)
+            self.assertEqual(
+                re.findall('name="target" type="checkbox" value="([^"]+)"', panel),
+                list(variants.TARGETS),
+            )
+            self.assertEqual(
+                self.post(query, op="lookup", all_jars=1, target="360x640").status_code,
+                400,
+            )
+            r = self.post(query, op="lookup", all_jars=1, target=list(variants.TARGETS))
+            self.assertIn("added=100", r.location)
+            self.assertEqual(len(list(Path(tmp).glob("*/request"))), 100)
+            with connect() as db:
+                state = variants.state(db)
+                self.assertEqual(state["pending"], 100)
+                self.assertEqual(len(state["rows"]), 20)
+            r = self.post(query, op="lookup", all_jars=1, target=list(variants.TARGETS))
+            self.assertIn("added=0", r.location)
+        self.post("/admin", op="sorting", sort_1="new")
+        listing = app.test_client().get("/files?c=1&genre=Тест").text
+        self.assertIn("Игра 99", listing)
+        self.assertNotIn("Игра 0 [", listing)
         changed = self.post(
             "/admin?fc=1&fx=jar&fq=Игра",
             op="batch",
@@ -933,7 +1060,7 @@ class Portal(unittest.TestCase):
         self.client.get(profile)
         self.post("/profile", phone="Siemens ME45", bio="из архива")
         self.assertIn("из архива", self.client.get("/user/1?v=w").text)
-        self.assertIn("selected>Siemens ME45", self.client.get("/search").text)
+        self.assertIn("selected>Siemens ME45", self.client.get("/search?v=h").text)
 
     def test_ota_pixels(self):
         from logos import ota
@@ -1500,7 +1627,7 @@ class Portal(unittest.TestCase):
         )
         self.client = admin
         self.post("/admin", op="batch", command="move", selected=ids, cat=2)
-        self.assertIn("Цифры", guest.get("/files?c=2").text)
+        self.assertIn("Цифры", guest.get("/files?c=2&all=1").text)
         self.post("/admin", op="batch", command="unpublish", selected=ids)
         self.assertEqual(guest.get(f"/image/{photo}").status_code, 404)
 
@@ -1576,7 +1703,7 @@ class Portal(unittest.TestCase):
                 0
             ]
         self.assertEqual(app.test_client().get(f"/files?c={i}").status_code, 404)
-        self.assertIn("/folders", self.client.get(f"/files?c={i}").location)
+        self.assertIn("/folders", self.client.get(f"/files?c={i}&v=h").location)
         self.post("/admin", op="drop", id=i)
         self.post("/admin", op="city", city="Владивосток")
         doc = {
