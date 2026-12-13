@@ -323,12 +323,11 @@ html[data-font="16"] body:not(.admin) {
   background: transparent;
 }
 .brand img {
-  width: 240px;max-height:96px;object-fit:contain;
+  width:100%;object-fit:contain;
   height: auto;
   margin: 0 auto;
 }
-.admin .brand img,
-body:not(:has(.welcome)) .brand img {
+.admin .brand img {
   width: 120px;max-height:46px;
 }
 nav {
@@ -686,3 +685,16 @@ html.gray {
 
 #chat-feed .conversation {margin:0;max-height:52vh;overflow-y:auto}
 #chat-feed .shortcuts a {white-space:nowrap}
+.entry {border:0;border-bottom:1px dotted var(--line)}
+.foot {margin:4px 0;text-align:center}
+.software {text-align:left;overflow-wrap:anywhere}
+.software p,.build {margin:0;padding:7px 10px;border-bottom:1px dotted var(--line)}
+.software .picture {text-align:center}
+.software img {vertical-align:middle}
+.software .sub {background:var(--bar);color:white;font-weight:bold}
+.badge {display:inline-block;background:var(--bar);color:white;padding:2px 6px;font-size:.88em;margin:2px 0 6px}
+.badge.spec {background:#426477}
+.badge.screen {background:#326843}
+.build a {display:inline}
+.software .jar-download {margin-top:5px;border:0;border-top:1px solid var(--line);padding:10px 0 4px}
+.software .jar-download img,.software p:not(.picture) img {display:inline;margin:0 3px 0 0}

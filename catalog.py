@@ -29,6 +29,7 @@ MIME = {
     "sisx": "x-epoc/x-sisx-app",
     "mp3": "audio/mpeg",
     "mid": "audio/midi",
+    "wav": "audio/wav",
     "mmf": "application/vnd.smaf",
     "amr": "audio/amr",
     "rtttl": "audio/x-rtttl",
@@ -102,11 +103,6 @@ ARTICLES = [
         "Nokia 3210 вернулась через 25 лет",
         "В мае 2024 года HMD выпустила обновлённую Nokia 3210 с 4G, USB-C и «Змейкой». В отличие от модели 1999 года, у неё цветной экран и камера. При выборе файлов сверяйте именно поколение устройства. Источник — страница Nokia 3210 на hmd.com.",
     ),
-]
-SITES = [
-    ("Oldfag", "https://oldfag.top/"),
-    ("SEclub", "https://seclub.org/"),
-    ("ANDREW-LVIV", "https://andrew-lviv.net/ru/"),
 ]
 
 
@@ -184,6 +180,14 @@ def inspect(raw, ext):
             ]
             if k in fields
         )[:320]
+    elif ext == "wav":
+        import wave
+
+        try:
+            with wave.open(io.BytesIO(raw)) as sound:
+                check(0 < sound.getnframes() and sound.getnchannels() <= 8)
+        except wave.Error as exc:
+            raise BadRequest("Проверьте PCM WAV") from exc
     elif ext == "mid":
         check(raw[:4] == b"MThd" and len(raw) >= 22)
         length, kind, count, division = struct.unpack(">IHHH", raw[4:14])

@@ -210,8 +210,8 @@ class Portal(unittest.TestCase):
                         img.convert("RGBA").getchannel("A").getextrema(), (0, 255)
                     )
                     if version == "x":
-                        self.assertLessEqual(img.width, 120)
-                        self.assertLessEqual(img.height, 32)
+                        self.assertEqual(img.width, 240)
+                        self.assertLessEqual(img.height, 64)
         self.assertIn("/brand/w.wbmp", guest.get("/?v=w").text)
         with patch.dict(os.environ, DOMAIN="gprs-club.ru"):
             wbmp = guest.get("/brand/w.wbmp")
@@ -229,13 +229,225 @@ class Portal(unittest.TestCase):
         self.assertIn("/static/gprs.svg", guest.get("/").text)
         self.assertEqual(guest.get("/brand/x.png").status_code, 404)
 
+    def test_mobile_catalog_and_preferences(self):
+        for v in ("h", "x"):
+            main = self.client.get("/?v=" + v).text
+            self.assertNotIn("/sites", main)
+            self.assertNotIn("data-font=", main)
+            self.assertNotIn("skin=auto", main)
+            self.assertIn("/preferences", main)
+            self.assertIn("/counter.png", main)
+            card = self.client.get("/f/11?v=" + v)
+            self.assertIn("MIDP-2.0", card.text)
+            self.assertIn("КБ", card.text)
+            self.assertNotIn("Вероятно подходит", card.text)
+            self.assertIn("11.jad", card.text)
+            if v == "x":
+                ET.fromstring(card.data)
+        self.client.get("/preferences?v=x&font=large&skin=green")
+        self.assertIn("font:large", self.client.get("/?v=x").text)
+        for path, icon in [("/files?c=1&sort=all", "game32"), ("/files?c=2", "app32")]:
+            page = ET.fromstring(self.client.get(path + "&v=x").data)
+            images = page.findall(".//{*}img")
+            self.assertTrue(
+                any(icon in i.get("src") and i.get("height") == "32" for i in images)
+            )
+        self.assertEqual(
+            Image.open(io.BytesIO(self.client.get("/counter.png").data)).size, (88, 31)
+        )
+
+    def test_operator_gallery_and_codes(self):
+        import logos
+
+        init()
+        for v in "wx":
+            for query in ("", "&topics=1", "&topic=1", "&id=1"):
+                page = self.client.get("/tools/logo?v=" + v + query)
+                self.assertEqual(page.status_code, 200)
+                ET.fromstring(page.data)
+        with connect() as db:
+            self.assertEqual(
+                tuple(
+                    db.execute(
+                        "select count(*),count(distinct bitmap) from operators where id<=400"
+                    ).fetchone()
+                ),
+                (400, 392),
+            )
+        self.assertEqual(
+            self.client.get("/operator/400.otb").data,
+            logos.ota(self.client.get("/operator/400.wbmp").data),
+        )
+        self.assertEqual(self.client.get("/logo-sms/1").status_code, 404)
+        self.admin()
+        self.assertEqual(
+            self.post("/admin", op="operator", bits="ffff", title="Флаг").status_code,
+            400,
+        )
+        saved = self.post("/admin", op="operator", bits="fe" * 126, title="Флаг")
+        i = int(re.search(r"logo=(\d+)", saved.location)[1])
+        self.assertEqual(self.client.get(f"/operator/{i}.wbmp").data[4:], b"\xfe" * 126)
+        params = {
+            "op": "gateway",
+            "username": "user",
+            "url": "http://smsbox:13013/cgi-bin/sendsms",
+        }
+        self.assertEqual(
+            self.post("/admin", password="test-gateway-secret", **params).status_code,
+            303,
+        )
+        self.assertNotIn("test-gateway-secret", self.client.get("/admin").text)
+        self.assertEqual(self.client.get("/logo-sms/1").status_code, 404)
+        self.assertEqual(
+            self.post(
+                "/admin", enabled="1", **(params | {"username": "other"})
+            ).status_code,
+            400,
+        )
+        self.assertEqual(self.post("/admin", enabled="1", **params).status_code, 303)
+        with patch("urllib.request.build_opener") as opener:
+            opener.return_value.open.return_value.__enter__.return_value.status = 202
+            response = self.post(
+                "/admin", op="sms_code", phone="+15550101234", network="25001"
+            )
+            code = re.search(r">([0-9a-f]{12})<", response.text)[1]
+            phone = app.test_client()
+            for status in (200, 400):
+                result = phone.post(f"/logo-sms/{i}?v=w", data={"code": code})
+                self.assertEqual(result.status_code, status)
+            opener.return_value.open.assert_called_once()
+            req = opener.return_value.open.call_args.args[0]
+            self.assertEqual(req.data[:3], bytes.fromhex("52f010"))
+            self.assertEqual(req.data[3:], self.client.get(f"/operator/{i}.otb").data)
+            self.assertEqual(
+                len(bytes.fromhex(req.get_header("X-kannel-udh"))) + len(req.data), 140
+            )
+        self.post("/admin", op="unlogo", id=i)
+        self.post("/admin", op="gateway", clear="1")
+        self.assertEqual(self.client.get("/logo-sms/1").status_code, 404)
+
+    def test_book_manager(self):
+        self.admin()
+        self.post(
+            "/admin",
+            op="books",
+            collection="Проза",
+            books=[
+                (io.BytesIO(b"chapter A"), "Яков - Азбука.txt"),
+                (io.BytesIO(b"chapter B"), "Анна - Яблоко.txt"),
+            ],
+        )
+        manager = self.client.get("/admin?bq=&bs=author&bc=Проза").text
+        self.assertLess(manager.index("Яблоко"), manager.index("Азбука"))
+        with connect() as db:
+            ids = [
+                row[0]
+                for row in db.execute("select id from books where collection='Проза'")
+            ]
+        self.assertEqual(len(ids), 2)
+        self.assertEqual(
+            self.post(
+                "/admin", op="move_books", collection="Рассказы", selected=ids
+            ).status_code,
+            303,
+        )
+        self.assertIn("Рассказы [2]", self.client.get("/books?v=x&by=folders").text)
+        self.assertIn("Азбука", self.client.get("/books?folder=" + str(ids[0])).text)
+
+    def test_rss_configuration(self):
+        import json
+
+        import feeds
+
+        self.admin()
+        meta = {
+            "op": "rss",
+            "kind": "news",
+            "name": "Новости клуба",
+            "limit": "4",
+            "minutes": "60",
+        }
+        for address in (
+            "http://feed.example/rss",
+            "https://127.0.0.1/",
+            "https://user@site.org/",
+            "https://localhost/",
+        ):
+            self.assertEqual(self.post("/admin", url=address, **meta).status_code, 400)
+        url = "https://feed.example/rss"
+        self.assertEqual(self.post("/admin", url=url, **meta).status_code, 303)
+        self.assertIn("Новости клуба", self.client.get("/feeds?v=x").text)
+        cfg = json.loads(feeds.CONFIG.read_text())["news"]
+        self.assertEqual(cfg["minutes"], 60)
+        with (
+            patch(
+                "socket.getaddrinfo", return_value=[(0, 0, 0, "", ("10.0.0.3", 443))]
+            ),
+            self.assertRaises(ValueError),
+        ):
+            feeds.fetch_rss(url)
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch.object(feeds, "CACHE", Path(d)),
+            patch.object(
+                feeds,
+                "fetch_rss",
+                return_value=b"<rss><channel><item><title>A</title><link>https://feed.example/a</link><description>B</description></item></channel></rss>",
+            ),
+        ):
+            feeds.update("news", cfg)
+            self.assertIn(
+                "https://feed.example/a", self.client.get("/feeds/news/0").text
+            )
+            self.post("/admin", op="reset_rss", kind="news")
+            self.assertEqual(self.client.get("/feeds/news/0").status_code, 404)
+
+    def test_audio_previews(self):
+        import tones
+
+        self.admin()
+        mid = Path("seed/bell.mid").read_bytes()
+        # Decode an AMR excerpt of bell.mid even on hosts without the optional encoder.
+        samples = {
+            "midi": mid,
+            "amr": Path("tests/bell.amr").read_bytes(),
+            "mmf": Path("seed/bell.mmf").read_bytes(),
+            "mp3": Path("seed/bell.mp3").read_bytes(),
+            "wav": tones.convert(mid, "mid", "mp3", 0, 2, 1, -1, 4, True),
+        }
+        for ext, raw in samples.items():
+            response = self.post(
+                "/admin",
+                op="tone",
+                action="preview",
+                format="mp3",
+                source=(io.BytesIO(raw), "test." + ext),
+            )
+            self.assertEqual(response.data[:4], b"RIFF", ext)
+            if ext == "wav":
+                self.assertIn(
+                    "Добавлено",
+                    self.post(
+                        "/admin", op="upload", id=4, files=(io.BytesIO(raw), "test.wav")
+                    ).text,
+                )
+                with connect() as db:
+                    i = db.execute("select id from files where ext='wav'").fetchone()[0]
+                self.assertEqual(
+                    self.post(
+                        "/admin", op="tone", action="preview", format="mp3", source_id=i
+                    ).mimetype,
+                    "audio/wav",
+                )
+                self.post("/admin", op="unpublish", id=i)
+
     def test_mobile_navigation_and_links(self):
         init()
         for v in ("h", "x", "w"):
             home = self.client.get("/?v=" + v)
             if v != "w":
                 self.assertIn("Найти игру", home.text)
-                self.assertIn("nnproject", home.text)
+                self.assertNotIn("nnproject", home.text)
             share = self.client.get("/tools/share?v=" + v)
             self.assertIn("http://wap.gprs-club.ru/", share.text)
             self.assertIn("/render/qr.", share.text)
@@ -244,15 +456,7 @@ class Portal(unittest.TestCase):
                 self.assertNotIn(
                     "<img", self.client.get("/tools/share?lite=1&v=" + v).text
                 )
-        with connect() as db:
-            group, n = db.execute(
-                "select min(id),count(*) from links where href like 'https://nnproject.cc/%'"
-            ).fetchone()
-        self.assertEqual(n, 10)
-        self.assertIn(
-            "https://nnproject.cc/j2me/key",
-            self.client.get(f"/sites?group={group}").text,
-        )
+        self.assertEqual(self.client.get("/sites?group=4").status_code, 404)
         for skin in ("red", "blue", "dark", "gray", "green"):
             page = self.client.get("/?v=x&view=1&skin=" + skin)
             self.assertIn("repeat-x", page.text.split(".bar{")[1].split("}")[0])
@@ -450,8 +654,8 @@ class Portal(unittest.TestCase):
                 "/login",
                 "/chat",
                 "/forum",
-                "/sites",
-                "/sites?group=4",
+                "/tools/logo",
+                "/tools/logo?id=4",
                 "/journal",
                 "/read/1",
                 "/mono/2",
@@ -478,7 +682,7 @@ class Portal(unittest.TestCase):
         self.assertIn("Закат над озером", r.text)
         self.assertNotIn("Перезвон", r.text)
         self.assertIn("Ничего", self.client.get("/files?model=ME45&ext=jar").text)
-        self.assertIn("X-plore", self.client.get("/sites?group=4").text)
+        self.assertEqual(self.client.get("/sites?group=4").status_code, 404)
 
     def test_ota(self):
         jar = self.client.get("/d/11.jar")
@@ -816,7 +1020,7 @@ class Portal(unittest.TestCase):
             if v == "h":
                 continue
             images = ET.fromstring(home.data).findall(".//{*}img")
-            self.assertGreaterEqual(len(images), 10)
+            self.assertGreaterEqual(len(images), 9 if v == "w" else 10)
             for image in images:
                 response = self.client.get(image.attrib["src"])
                 self.assertEqual(response.status_code, 200)
@@ -1194,7 +1398,7 @@ class Portal(unittest.TestCase):
             "Библиотека",
             "Ленты",
             "Общение",
-            "Софт у авторов",
+            "Логотипы оператора",
         ]:
             self.assertIn(name, home.text)
         files = ET.fromstring(self.client.get("/files?c=5&v=x&ext=png").data)
@@ -1232,7 +1436,7 @@ class Portal(unittest.TestCase):
         with patch.object(
             feeds,
             "cached",
-            side_effect=lambda k: doc if k == "weather" else {"items": []},
+            side_effect=lambda k, config=None: doc if k == "weather" else {"items": []},
         ):
             self.assertIn("Владивосток +8 °C, ясно", self.client.get("/?v=x").text)
 

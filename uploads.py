@@ -31,7 +31,7 @@ VIDEO = {
     "avi": "avi",
 }
 TYPES = {
-    **dict.fromkeys(("mid", "mp3", "mmf", "rtttl", "imy", "amr"), 4),
+    **dict.fromkeys(("mid", "wav", "mp3", "mmf", "rtttl", "imy", "amr"), 4),
     **dict.fromkeys(("png", "jpg", "jpeg", "wbmp"), 5),
     "thm": 6,
     "gif": 7,

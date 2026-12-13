@@ -1,0 +1,26 @@
+<section id="operators"><h2>Логотипы оператора · 72×14</h2>
+<p><a href="{{u('/tools/logo')}}">Галерея</a> · Нажмите на пиксель и ведите по сетке. Начните с чёрного пикселя для стирания.</p>
+<form method="get" action="/admin#operators"><input type="number" min="1" name="logo" placeholder="№ из галереи" required><button>Открыть</button></form>
+<form method="post" class="stack" id="pixel-form">{{action('operator')}}
+<input name="bits" type="hidden" value="{{active_logo.bitmap.hex() if active_logo else 'ff'*126}}">
+<div><input id="stamp" maxlength="12" placeholder="До 12 знаков"><button type="button" id="lettering">Вставить текст</button> <button type="button" id="erase">Очистить</button> <button type="button" id="undo">Отменить</button></div>
+<canvas id="grid" width="864" height="168"></canvas>
+<canvas id="actual" width="72" height="14"></canvas>
+<label>Название<input name="title" maxlength="30" value="{{active_logo.title if active_logo}}" required></label>
+<button>Опубликовать как новый</button></form>
+{% if active_logo %}<a href="{{u('/tools/logo',id=active_logo.id)}}">Открыть №{{active_logo.id}}</a>
+{% if active_logo.id>400 %}<form method="post">{{action('unlogo',active_logo.id)}}<button>Удалить №{{active_logo.id}}</button></form>{% endif %}{% endif %}
+<h3>Доставка по SMS</h3>
+<details><summary>Kannel SMSBox · {{'включён' if gateway.enabled else 'выключен'}}</summary>
+<form method="post" class="stack" autocomplete="off">{{action('gateway')}}
+<label>Адрес SMSBox<input type="url" name="url" maxlength="255" value="{{gateway.url}}" placeholder="http://smsbox:13013/cgi-bin/sendsms"></label>
+<label>Логин<input name="username" maxlength="255" value="{{gateway.username}}"></label>
+<label>Пароль<input type="password" name="password" maxlength="255" autocomplete="new-password" placeholder="{{'Сохранён' if gateway.password else 'Не задан'}}"></label>
+<small>Оставьте пароль пустым для сохранения текущего. При смене адреса или логина укажите его заново. Данные хранятся в SQLite. Защитите резервные копии.</small>
+<label>Отправитель<input name="sender" maxlength="255" value="{{gateway.sender}}" placeholder="Как в Kannel"></label>
+<label><input name="enabled" type="checkbox" {{'checked' if gateway.enabled}}> Разрешить отправку по одноразовому коду</label>
+<small>При сохранении старые коды отзываются. Сообщения могут тарифицироваться оператором.</small>
+<button>Сохранить подключение</button>
+<button class="sub" name="clear" value="1" formnovalidate>Удалить настройки</button></form></details>
+{% if gateway.enabled %}<form method="post">{{action('sms_code')}}<label>Номер<input name="phone" type="tel" placeholder="+7…" required></label><label>MCC и MNC<input name="network" placeholder="25001" required></label><button>Выдать код на 10 минут</button></form>
+{% else %}<p>Подключите SMSBox Kannel для отправки. WBMP и Nokia OTA доступны без SMS.</p>{% endif %}</section>

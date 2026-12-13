@@ -24,7 +24,7 @@ from flask import (
 )
 from itsdangerous import BadData, URLSafeTimedSerializer
 from markupsafe import escape
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -34,6 +34,7 @@ import branding
 import chat
 import cms
 import feeds
+import logos
 import midlet
 import studios
 import tones
@@ -45,7 +46,6 @@ from catalog import (
     MODELS,
     ROOT,
     SEED,
-    SITES,
     add,
     compatible_models,
     metadata,
@@ -103,7 +103,6 @@ def init():
   create index if not exists outbox on messages(sender,recipient,id);
   create table if not exists settings(key text primary key,value text not null);
   create table if not exists hidden_feeds(kind text primary key);
-  create table if not exists links(id integer primary key autoincrement,section,label,href unique);
   """)
         db.execute("begin immediate")
         if not db.execute("pragma user_version").fetchone()[0]:
@@ -117,18 +116,6 @@ def init():
             db.executemany(
                 "insert into articles(tag,title,body) values(?,?,?)", ARTICLES
             )
-            for section, links in {
-                "WAP-сайты": SITES,
-                **{
-                    k: v
-                    for k, v in json.loads(Path("links.json").read_text()).items()
-                    if k not in ("WAP-сайты", "nnproject · Java и S60")
-                },
-            }.items():
-                db.executemany(
-                    "insert into links(section,label,href) values(?,?,?)",
-                    [(section, *row) for row in links],
-                )
             db.execute("pragma user_version=2")
         if db.execute("pragma user_version").fetchone()[0] < 3:
             db.execute("alter table users add column bio text default ''")
@@ -136,16 +123,6 @@ def init():
             db.execute("pragma user_version=3")
         if db.execute("pragma user_version").fetchone()[0] < 4:
             db.execute("alter table users add column memo text default ''")
-            for label, href in [
-                ("SEfan", "https://sefan.ru/"),
-                ("Wapinet", "https://wapinet.ru/"),
-                ("DimonVideo", "https://dimonvideo.ru/"),
-                ("Spaces", "https://spaces.im/"),
-            ]:
-                db.execute(
-                    "insert or ignore into links(section,label,href) values('WAP-сайты',?,?)",
-                    (label, href),
-                )
             db.execute("pragma user_version=4")
         if db.execute("pragma user_version").fetchone()[0] < 6:
             refresh_seed_brand(db)
@@ -160,16 +137,23 @@ def init():
             db.create_function("compatible", 3, compatible_models)
             db.execute("update files set models=compatible(cat,ext,size)")
             db.execute("pragma user_version=9")
-        if db.execute("pragma user_version").fetchone()[0] < 10:
-            directory = json.loads(Path("links.json").read_text())
-            for group in ("nnproject · Java и S60", "WAP-сайты"):
-                db.executemany(
-                    "insert or ignore into links(section,label,href) values(?,?,?)",
-                    [(group, *row) for row in directory[group]],
-                )
-            db.execute("pragma user_version=10")
         if db.execute("pragma user_version").fetchone()[0] < 11:
             chat.migrate(db)
+        if db.execute("pragma user_version").fetchone()[0] < 12:
+            logos.populate(db)
+            db.execute(
+                "alter table books add column collection text not null default ''"
+            )
+            old = db.execute("select value from settings where key='logo_h'").fetchone()
+            if old:
+                for key, raw in branding.logos(old[0]).items():
+                    if key in ("x", "xd"):
+                        db.execute(
+                            "update settings set value=? where key=?",
+                            (raw, "logo_" + key),
+                        )
+            db.execute("pragma user_version=12")
+        feeds.export(db)
 
 
 init()
@@ -204,6 +188,8 @@ def url(path="/", **kw):
                 params["from_" + field] = request.args[key][:48]
     if g.v == "x" and request.args.get("skin") in SKINS:
         params["skin"] = request.args["skin"]
+    if g.v == "x" and request.args.get("font") in ("small", "medium", "large"):
+        params["font"] = request.args["font"]
     if g.v == "x" and request.args.get("view") == "1":
         params["view"] = "1"
     if g.v != "h" and request.args.get("lite") == "1":
@@ -276,6 +262,8 @@ def before():
             "picture_cms",
             "news_image",
             "brand_image",
+            "counter",
+            "operator_image",
             "avatar",
             "book_download",
         )
@@ -325,6 +313,8 @@ def before():
     g.csrf = g.ticket or (
         session.setdefault("csrf", secrets.token_urlsafe(16)) if g.v == "h" else ""
     )
+    if one("select 1 from sms_codes where expiry<=?", time.time()):
+        sql("delete from sms_codes where expiry<=?", time.time())
     if request.method == "POST":
         if request.path != "/admin" or not g.admin:
             request.max_content_length = (
@@ -341,7 +331,8 @@ def before():
         sql("insert into attempts values(?,?)", request.remote_addr, time.time())
         g.db.commit()
         anonymous_legacy = g.v != "h" and (
-            request.path == "/login"
+            request.endpoint == "logo_sms"
+            or request.path == "/login"
             or (
                 request.endpoint == "workshop"
                 and request.view_args["slug"] in ("qr", "latin", "sms", "logo")
@@ -382,6 +373,19 @@ def after(r):
         and r.status_code == 200
         and request.endpoint not in ("download", "book_download", "preview", "picture")
     ):
+        if request.endpoint == "preferences" and request.args.get("font") in (
+            "small",
+            "medium",
+            "large",
+        ):
+            r.set_cookie(
+                "gprs_font",
+                request.args["font"],
+                max_age=31536000,
+                httponly=True,
+                secure=request.is_secure,
+                samesite="Lax",
+            )
         if skin in SKINS:
             r.set_cookie(
                 "gprs_skin",
@@ -415,7 +419,7 @@ def error(e):
     return page(
         "Ошибка " + str(e.code),
         note=e.description
-        if e.code == 400 and not e.description[0:1].isascii()
+        if e.code in (400, 502) and not e.description[0:1].isascii()
         else {
             403: "Нет доступа",
             404: "Не найдено",
@@ -465,6 +469,11 @@ def page(title, rows=(), note="", form=None, **data):
         selected = request.args.get("skin", request.cookies.get("gprs_skin"))
         g.skin = selected if selected in SKINS else g.default_skin
         data["skins"] = SKINS
+        data["font"] = request.args.get(
+            "font", request.cookies.get("gprs_font", "small")
+        )
+        if data["font"] not in ("small", "medium", "large"):
+            data["font"] = "small"
         # Keep the current catalogue/reading position. Never repeat a POST on theme change.
         path = request.path if request.method == "GET" else "/"
         args = (
@@ -486,13 +495,11 @@ def page(title, rows=(), note="", form=None, **data):
         if start + 260 < len(note):
             rows = [("Дальше", url(request.path, part=p + 1)), *rows]
         note = note[start : start + 260]
-    if g.v == "w" and request.path in ("/community", "/tools", "/sites", "/files"):
+    if g.v == "w" and request.path in ("/community", "/tools", "/files"):
         if request.path == "/community":
             data["icons"] = ["talk", "talk", "book", "users"]
         elif request.path == "/tools":
             data["icons"] = ["logo", "sms", "abc", "qr", "note", "phone", "sms"]
-        elif request.path == "/sites":
-            data["icons"] = ["web"] * len(rows)
         elif not data.get("catalog"):
             data["icons"] = ["sections"] * len(rows)
     if g.v != "w":
@@ -508,20 +515,26 @@ def page(title, rows=(), note="", form=None, **data):
             and request.path == "/files"
             and not data.get("catalog")
             and not data.get("game_cat")
+            and not data.get("thumbs")
         ):
             data["icons"] = [28] + [
                 c["id"] if c["id"] <= 8 else 28
                 for c in categories()[offset() : offset() + 16]
             ]
-        elif request.path == "/sites":
-            data["icons"] = [13] * len(rows)
         elif request.path == "/community":
             data["icons"] = [9, 10, 25, 11]
         elif g.v == "x" and data.get("catalog"):
-            data["thumbs"] = {
-                url("/f/" + str(f["id"])): f["id"]
+            data["fixed"] = {
+                url("/f/" + str(f["id"]))
                 for f in data["files"]
+                if f["ext"] in ("jar", "sis", "sisx", "py")
+            }
+            data["thumbs"] = {
+                url("/f/" + str(f["id"])): asset("/preview/" + str(f["id"]))
                 if f["preview"]
+                else "/static/app32.png"
+                for f in data["files"]
+                if f["preview"] or f["ext"] in ("jar", "sis", "sisx", "py")
             }
     data["graphics"] = request.args.get("lite") != "1"
     template = {"h": "page.html", "x": "mp.xml", "w": "wap.xml"}[g.v]
@@ -578,10 +591,24 @@ def counted(menu):
     return [(f"{label} [{n}]", href) for label, href, n in menu]
 
 
+def channels_config():
+    if "rss" not in g:
+        g.rss = feeds.settings(g.db)
+    return g.rss
+
+
+def feed_data(kind):
+    return feeds.cached(kind, channels_config().get(kind))
+
+
 def streams():
     hidden = {r[0] for r in sql("select kind from hidden_feeds")}
     return [
-        (kind, source[0], len(feeds.cached(kind)["items"]))
+        (
+            kind,
+            channels_config().get(kind, {}).get("name", source[0]),
+            len(feed_data(kind)["items"]),
+        )
         for kind, source in feeds.SOURCES.items()
         if kind not in hidden
     ]
@@ -677,7 +704,7 @@ def front(channels):
                     + body.split(" · ")[-1].split(", ветер")[0]
                     + (" · архив" if doc["failed"] else "")
                 )
-    news = feeds.cached("news")["items"] if "news" in visible else []
+    news = feed_data("news")["items"] if "news" in visible else []
     pinned = one(
         "select id,title,body from articles where pinned order by id desc limit 1"
     )
@@ -706,6 +733,8 @@ def back_link():
         return url("/journal")
     if path.startswith("/book/"):
         return url("/books/" + path.rsplit("/", 1)[1])
+    if path == "/books" and request.args.get("folder"):
+        return url("/books", by="folders")
     if path.startswith("/book"):
         return (
             url("/books")
@@ -716,8 +745,6 @@ def back_link():
         return url("/folders", c=request.args.get("c"))
     if path == "/files" and request.args.get("letter"):
         return url("/folders", c=request.args.get("c"), ext=request.args.get("ext"))
-    if path == "/sites" and request.args.get("group"):
-        return url("/sites")
     if path == "/search" and request.args.get("by"):
         return url("/search")
     if path.startswith(("/mail", "/favorites", "/profile")):
@@ -764,7 +791,7 @@ def games(cat):
         sort, "fold(title)"
     )
     items = sql(
-        f"""select min(id),title,count(*) from files where cat=? and (?='' or genre=?) and instr(fold(title),?) group by genre,fold(title),publisher(info) order by {order},min(id) limit ? offset ?""",
+        f"""select min(id),title,count(*),max(case when preview then id end) from files where cat=? and (?='' or genre=?) and instr(fold(title),?) group by genre,fold(title),publisher(info) order by {order},min(id) limit ? offset ?""",
         c,
         genre,
         genre,
@@ -772,12 +799,52 @@ def games(cat):
         n + 1,
         offset(),
     ).fetchall()
-    rows = [(f"{t} [{count}]", url("/f/" + str(i))) for i, t, count in items[:n]]
+    rows = [(f"{t} [{count}]", url("/f/" + str(i))) for i, t, count, _ in items[:n]]
     return page(
         genre or cat["name"],
         more(rows, items, n, {"c": c, "genre": genre, "q": q, "sort": sort or "all"}),
         "" if items else "Не найдено",
+        fixed=True,
+        thumbs={
+            url("/f/" + str(i)): asset("/preview/" + str(pic))
+            if pic
+            else "/static/game32.png"
+            for i, _, _, pic in items[:n]
+        },
         back=url("/files", c=c),
+    )
+
+
+def kb(n):
+    return f"{n / 1024:.1f} КБ".replace(".", ",")
+
+
+def software(f, versions, body, back, photos=(), shot=0):
+    builds = []
+    for v in versions[offset() : offset() + 12]:
+        key = str(v["id"])
+        parts = v["info"].split(" · ")
+        builds.append(
+            {
+                "jar": asset("/d/" + key + ".jar"),
+                "jad": asset("/d/" + key + ".jad"),
+                "size": kb(v["bytes"]),
+                "screen": v["size"] or variants.hint({}, v["variant"]),
+                "variant": v["variant"] if len(versions) > 1 else "",
+                "tags": parts[2:],
+                "downloads": v["downloads"],
+            }
+        )
+    return page(
+        f["title"],
+        more([], versions[offset() :], 12, {}) + star_link("file", f["id"]),
+        software=f,
+        builds=builds,
+        vendor=(f["info"].split(" · ") + [""])[1],
+        description=body,
+        photos=photos,
+        shot=shot,
+        back=back,
     )
 
 
@@ -801,6 +868,15 @@ def game_detail(f):
         )
     ]
     pos = request.args.get("shot", 0, int) % max(1, len(images))
+    if g.v != "w":
+        return software(
+            f,
+            versions,
+            next((v["body"] for v in versions if v["body"]), ""),
+            url("/files", c=f["cat"], genre=f["genre"]),
+            images,
+            pos,
+        )
     rows = []
     for v in versions:
         key = str(v["id"])
@@ -826,7 +902,6 @@ def game_detail(f):
         nav,
         text + "\n" + f["genre"] + " · " + f["info"],
         file=None if images else f,
-        game_page=True,
         photos=images,
         shot=pos,
         back=url("/files", c=f["cat"], genre=f["genre"]),
@@ -839,7 +914,7 @@ def home():
     total = sum(c["n"] for c in cats)
     counts = {
         table: one("select count(*) from " + table)[0]
-        for table in ("articles", "books", "links")
+        for table in ("articles", "books")
     }
     channels = streams()
     panel = front(channels)
@@ -858,7 +933,6 @@ def home():
         links.append((f"Общение [{posts}]", url("/community")))
     else:
         links.extend(counted(community))
-    links.append((f"Сайты [{counts['links']}]", url("/sites")))
     if g.v == "w" and panel["sections"]:
         links.append(("Разделы", url("/sections")))
     if g.ticket and g.v == "w":
@@ -880,11 +954,11 @@ def home():
             "news",
             "feed",
             "talk",
-            "web",
             "sections",
         ]
         if g.v == "w"
         else [],
+        logo_count=one("select count(*) from operators")[0],
         counts=counts,
         channels=channels,
         total=total,
@@ -893,9 +967,6 @@ def home():
         community=community,
         phone_count=len(MODELS),
         **panel,
-        groups=sql(
-            "select min(id) i,section,count(*) n from links where section!='WAP-сайты' group by section order by i limit 8"
-        ).fetchall(),
         cats=cats,
     )
 
@@ -913,6 +984,115 @@ def more(rows, items, n, params):
     return rows
 
 
+def operator_bitmap(i):
+    return bytes([0, 0, 72, 14]) + need("select bitmap from operators where id=?", i)[0]
+
+
+@app.get("/operator/<int:i>.<ext>")
+def operator_image(i, ext):
+    raw = operator_bitmap(i)
+    if ext == "wbmp":
+        return Response(raw, mimetype=MIME["wbmp"])
+    if ext == "png":
+        return Response(
+            encode(Image.frombytes("1", (72, 14), raw[4:]), "png"), mimetype="image/png"
+        )
+    if ext == "otb":
+        return Response(ota(raw), mimetype="image/vnd.nokia.ota-bitmap")
+    abort(404)
+
+
+def logo_gallery():
+    i = request.args.get("id", type=int)
+    topic = request.args.get("topic", 0, int)
+    args = {"topic": topic} if topic else {}
+    if i:
+        title = need("select title from operators where id=?", i)[0]
+        base = "/operator/" + str(i)
+        rows = [("WBMP", base + ".wbmp"), ("Nokia OTA", base + ".otb")]
+        if logos.gateway(g.db)["enabled"]:
+            rows.append(("Получить по SMS", url("/logo-sms/" + str(i))))
+        if g.admin:
+            rows.append(("В редактор", url("/admin", logo=i) + "#operators"))
+        return page(
+            f"№{i} · {title}",
+            rows + [("К логотипам", url("/tools/logo", p=offset(), **args))],
+            generated=base + (".wbmp" if g.v == "w" else ".png")
+            if request.args.get("lite") != "1"
+            else None,
+            back=url("/tools/logo", p=offset(), **args),
+        )
+    n = {"w": 3, "x": 10, "h": 20}[g.v]
+    if request.args.get("topics"):
+        groups = sql(
+            "select min(id),title,count(*) from operators group by title order by min(id) limit ? offset ?",
+            n + 1,
+            offset(),
+        ).fetchall()
+        return page(
+            "По темам",
+            more(
+                [
+                    (f"{t[:20]} [{count}]", url("/tools/logo", topic=num))
+                    for num, t, count in groups[:n]
+                ],
+                groups,
+                n,
+                {"topics": 1},
+            ),
+            back=url("/tools/logo"),
+        )
+    title = (
+        need("select title from operators where id=?", topic)[0]
+        if topic
+        else "Логотипы оператора"
+    )
+    items = sql(
+        "select id,title from operators where ?=0 or title=? order by id desc limit ? offset ?",
+        topic,
+        title,
+        n + 1,
+        offset(),
+    ).fetchall()
+    total = one("select count(*) from operators where ?=0 or title=?", topic, title)[0]
+    return page(
+        f"{title} [{total}]",
+        more([], items, n, args)
+        + [("По темам", url("/tools/logo", topics=1))]
+        + ([("Все", url("/tools/logo"))] if topic else []),
+        operators=items[:n],
+        logo_args=args,
+        position=offset(),
+        back=url("/tools"),
+    )
+
+
+@app.route("/logo-sms/<int:i>", methods=["GET", "POST"])
+def logo_sms(i):
+    cfg = logos.gateway(g.db)
+    if not cfg["enabled"]:
+        abort(404)
+    raw = operator_bitmap(i)
+    if request.method == "POST":
+        key = digest(value("code", 12))
+        row = one(
+            "delete from sms_codes where hash=? and expiry>? returning phone,network",
+            key,
+            time.time(),
+        )
+        if not row:
+            abort(400, "Код истёк или неверен")
+        g.db.commit()  # Never replay a billable request, including after a timeout.
+        logos.send(cfg, *row, raw)
+        return page("SMS", note="Шлюз принял сообщение.")
+    return page(
+        f"Логотип №{i}",
+        note="Одноразовый код выдаёт администратор для вашего номера.",
+        form=("Отправить", [("code", "Код")], request.path),
+        limit=12,
+    )
+
+
 @app.get("/tools")
 def tools():
     return page(
@@ -925,6 +1105,8 @@ def tools():
 def workshop(slug):
     if slug not in TOOLS:
         abort(404)
+    if slug == "logo" and request.method == "GET":
+        return logo_gallery()
     title = TOOLS[slug]
     back = [("Все сервисы", url("/tools"))]
     if slug == "share":
@@ -1271,6 +1453,8 @@ def detail(i):
         and one("select layout from categories where id=?", f["cat"])[0] == "games"
     ):
         return game_detail(f)
+    if f["ext"] == "jar" and g.v != "w":
+        return software(f, [f], f["body"], url("/files", c=f["cat"]))
     links = [("Скачать " + f["ext"].upper(), "/d/" + str(i) + "." + f["ext"])]
     if f["ext"] == "jar":
         links.append(("Установить JAD", "/d/" + str(i) + ".jad"))
@@ -1293,11 +1477,9 @@ def detail(i):
                 None,
                 [
                     f["body"],
-                    str(f["bytes"]) + " Б",
+                    kb(f["bytes"]),
                     f["size"],
                     f["info"],
-                    "Вероятно подходит: "
-                    + (f["models"].replace(";", ", ") or "нет данных"),
                 ],
             )
         ),
@@ -1382,7 +1564,7 @@ def download(i, ext):
         mimetype=MIME[ext],
         download_name=(
             re.sub(r"[^\w .-]", "_", f["title"])[:50] + "." + ext
-            if ext in ("mid", "mp3", "mmf", "amr", "imy", "rtttl", "3gp")
+            if ext in ("mid", "wav", "mp3", "mmf", "amr", "imy", "rtttl", "3gp")
             else f"gprs-club-{i}." + ext
         ),
         as_attachment=ext != "wbmp",
@@ -1435,35 +1617,24 @@ def brand_image(name):
     return Response(raw, content_type=MIME["wbmp" if version == "w" else "png"])
 
 
-@app.get("/sites")
-def sites():
-    groups = sql(
-        "select min(id) i,section,count(*) n from links group by section order by i"
-    ).fetchall()
-    i = request.args.get("group", type=int)
-    n = 4 if g.v == "w" else 20
-    if i is None:
-        rows = [
-            (a["section"] + " (" + str(a["n"]) + ")", url("/sites", group=a["i"]))
-            for a in groups[offset() : offset() + n]
-        ]
-        return page(
-            f"Каталог ссылок [{sum(a['n'] for a in groups)}]",
-            more(rows, groups[offset() :], n, {}),
-            "Программы у авторов. Для HTTPS на старом телефоне откройте ссылку с ПК. Сборку и лицензию сверяйте у источника.",
-        )
-    label = need("select section from links where id=?", i)[0]
-    items = sql(
-        "select label,href from links where section=? order by id limit ? offset ?",
-        label,
-        n + 1,
-        offset(),
-    ).fetchall()
-    rows = more(items[:n], items, n, {"group": i})
-    n = one("select count(*) from links where section=?", label)[0]
-    return page(
-        f"{label} [{n}]", rows + [("К разделам", url("/sites"))], "Внешние ссылки"
-    )
+@app.get("/preferences")
+def preferences():
+    return page("Оформление", preferences=True)
+
+
+@app.get("/counter.png")
+def counter():
+    n = one("select coalesce(sum(downloads),0) from files")[0]
+    image = Image.new("RGB", (88, 31), "#152035")
+    pen = ImageDraw.Draw(image)
+    pen.rectangle((0, 0, 87, 30), outline="#667998")
+    pen.text((4, 1), "GPRS", fill="#fff287")
+    pen.text((40, 1), "TOP DL", fill="#84dfff")
+    pen.line((3, 15, 84, 15), fill="#667998")
+    pen.text((4, 16), f"DL {n}", fill="white")
+    for x, h in enumerate([4, 8, 6, 11]):
+        pen.rectangle((66 + x * 5, 28 - h, 68 + x * 5, 28), fill="#8dd948")
+    return Response(encode(image, "png"), mimetype="image/png")
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -1818,7 +1989,10 @@ def feed(kind, i=None):
     ):
         abort(404)
     name, source, _ = feeds.SOURCES[kind]
-    doc = feeds.cached(kind)
+    if kind in feeds.RSS:
+        config = channels_config()[kind]
+        name, source = config["name"], config["source"]
+    doc = feed_data(kind)
     items = doc["items"]
     path = "/feeds/" + kind
     if i is not None:
@@ -1909,6 +2083,7 @@ def account():
                 (f"{g.chat['name']} +{g.new_chat}" if g.chat else "Комнаты чата"),
                 url("/chat" if g.chat else "/chat/rooms"),
             ),
+            *([("Оформление", url("/preferences"))] if g.v != "w" else []),
             ("Моя анкета", url("/profile/edit") if g.v != "h" else url(f"/user/{uid}")),
             (f"Избранное [{n}]", url("/favorites")),
             (
@@ -2031,6 +2206,25 @@ def library():
     g.db.create_function("book_sort", 1, books.sort_key)
     g.db.create_function("initial", 1, books.initial)
     n = 2 if g.v == "w" else 14
+    if mode == "folders":
+        folders = sql(
+            "select min(id),collection,count(*) from books where collection!='' group by collection order by book_sort(collection) limit ? offset ?",
+            n + 1,
+            offset(),
+        ).fetchall()
+        return page(
+            "Папки",
+            more(
+                [
+                    (f"{folder} [{num}]", url("/books", folder=i))
+                    for i, folder, num in folders[:n]
+                ],
+                folders,
+                n,
+                {"by": "folders"},
+            )
+            + [("К книгам", url("/books"))],
+        )
     if mode in ("author", "title") and not letter and not q:
         field = mode
         count = "count(distinct fold(author))" if mode == "author" else "count(*)"
@@ -2057,6 +2251,13 @@ def library():
         values = [q.casefold()]
         params = {"q": q}
         heading = "Поиск"
+    elif (folder := request.args.get("folder", type=int)) is not None:
+        heading = need(
+            "select collection from books where id=? and collection!=''", folder
+        )[0]
+        where = " where collection=?"
+        values = [heading]
+        params = {"folder": folder}
     elif author_id is not None:
         author = need("select author from books where id=?", author_id)[0]
         heading = author or "Без автора"
@@ -2121,6 +2322,11 @@ def library():
             (f"По авторам [{authors}]", url("/books", by="author")),
             (f"По названиям [{total}]", url("/books", by="title")),
         ]
+        collections = one(
+            "select count(distinct collection) from books where collection!=''"
+        )[0]
+        if collections:
+            rows.insert(2, (f"Папки [{collections}]", url("/books", by="folders")))
     form = None
     if not params or (q and g.v != "w"):
         form = ("Найти", [("q", "Автор или название")], "/books")
@@ -2131,6 +2337,7 @@ def library():
         form,
         limit=32,
         shelf=not params,
+        shelf_start=4 if not params and collections else 3,
     )
 
 
@@ -2258,6 +2465,37 @@ def admin():
     if request.method == "POST":
         op = value("op")
         i = request.form.get("id", type=int)
+        if op == "operator":
+            bits = value("bits", 252)
+            if not re.fullmatch("[a-f0-9]{252}", bits) or bits == "f" * 252:
+                abort(400, "Нарисуйте логотип")
+            i = sql(
+                "insert into operators(title,bitmap) values(?,?)",
+                value("title", 30),
+                bytes.fromhex(bits),
+            ).lastrowid
+            return redirect(url("/admin", logo=i) + "#operators", 303)
+        if op == "unlogo":
+            sql("delete from operators where id=? and id>400", i)
+            return redirect("/admin#operators", 303)
+        if op == "gateway":
+            logos.configure(g.db, request.form)
+            return redirect("/admin#operators", 303)
+        if op == "sms_code" and logos.gateway(g.db)["enabled"]:
+            phone = value("phone", 16)
+            if not re.fullmatch(r"\+[1-9][0-9]{6,14}", phone):
+                abort(400, "Укажите номер с кодом страны")
+            network = value("network", 6)
+            logos.network(network)
+            code = secrets.token_hex(6)
+            sql(
+                "insert into sms_codes values(?,?,?,?)",
+                digest(code),
+                phone,
+                network,
+                time.time() + 600,
+            )
+            return page("Код на 10 минут", [("В редактор", "/admin#operators")], code)
         if op.startswith("chat_"):
             sql("begin immediate")
             chat.administer(op[5:], i, value)
@@ -2437,8 +2675,22 @@ def admin():
                 abort(400)
             sql("insert or replace into settings values('skin',?)", skin)
             return redirect("/admin#theme-panel", 303)
-        elif op == "books":
-            results = books.publish(g.db, request.files.getlist("books"))
+        elif op in ("books", "move_books"):
+            folder = (
+                value("collection", 40)
+                if request.form.get("collection", "").strip()
+                else ""
+            )
+            if op == "books":
+                results = books.publish(g.db, request.files.getlist("books"), folder)
+            else:
+                ids = request.form.getlist("selected", type=int)
+                if not 1 <= len(ids) <= 20:
+                    abort(400, "Отметьте книги на странице")
+                g.db.executemany(
+                    "update books set collection=? where id=?",
+                    [(folder, x) for x in ids],
+                )
         elif op == "book":
             sql(
                 "update books set title=?,author=? where id=?",
@@ -2449,6 +2701,36 @@ def admin():
         elif op == "unbook":
             sql("delete from books where id=?", i)
             sql("delete from favorites where kind='book' and target=?", i)
+        elif op in ("rss", "reset_rss"):
+            kind = value("kind")
+            if kind not in feeds.RSS:
+                abort(400)
+            if op == "reset_rss":
+                sql("delete from settings where key=?", "rss_" + kind)
+            else:
+                address = value("url", 400)
+                try:
+                    host = feeds.validate_url(address).hostname
+                except ValueError:
+                    abort(400, "Укажите прямой публичный HTTPS-адрес RSS")
+                limit = request.form.get("limit", 0, int)
+                minutes = request.form.get("minutes", 0, int)
+                if not 1 <= limit <= 15 or not 15 <= minutes <= 1440:
+                    abort(400, "Проверьте лимиты RSS")
+                config = {
+                    "name": value("name", 32),
+                    "source": host,
+                    "url": address,
+                    "limit": limit,
+                    "minutes": minutes,
+                }
+                sql(
+                    "insert or replace into settings values(?,?)",
+                    "rss_" + kind,
+                    json.dumps(config),
+                )
+            feeds.export(g.db)
+            return redirect("/admin#channels", 303)
         elif op == "toggle":
             kind = value("kind")
             if kind not in feeds.SOURCES:
@@ -2473,21 +2755,6 @@ def admin():
                     i,
                     i,
                 )
-        elif op == "site":
-            href = value("href", 120)
-            if not re.fullmatch(r"https?://[a-zA-Z0-9.-]+(?:/[^\s$]*)?", href):
-                abort(400)
-            try:
-                sql(
-                    "insert into links(section,label,href) values(?,?,?)",
-                    value("section", 24),
-                    value("label", 48),
-                    href,
-                )
-            except sqlite3.IntegrityError:
-                abort(400, "Ссылка уже есть")
-        elif op == "unlink":
-            sql("delete from links where id=?", i)
         elif op == "discard":
             sql("delete from articles where id=?", i)
             sql("delete from favorites where kind='article' and target=?", i)
@@ -2503,14 +2770,16 @@ def admin():
             )
         else:
             abort(400)
-        if op in ("book", "unbook"):
+        if op in ("book", "unbook", "move_books"):
             return redirect(
                 url(
                     "/admin",
                     bp=request.args.get("bp", 0, int),
+                    bc=request.args.get("bc", "")[:40],
+                    bs=request.args.get("bs", "new"),
                     bq=request.args.get("bq", "")[:50],
                 )
-                + "#books",
+                + "#manager",
                 303,
             )
         if op not in ("upload", "books"):
@@ -2523,6 +2792,11 @@ def admin():
     args = (fc, fc, fq.casefold(), fx, fx)
     bq = request.args.get("bq", "").strip()[:50]
     bp = max(0, request.args.get("bp", 0, int))
+    bc = request.args.get("bc", "")[:40]
+    bs = request.args.get("bs", "new")
+    sort = {"author": "fold(author),fold(title),id", "title": "fold(title),id"}.get(
+        bs, "id desc"
+    )
     g.db.create_function("fold", 1, str.casefold)
     return page(
         "Управление",
@@ -2546,26 +2820,42 @@ def admin():
         fx=fx,
         stats={
             t: one("select count(*) from " + t)[0]
-            for t in ("users", "posts", "articles", "links", "books")
+            for t in ("users", "posts", "articles", "books")
         },
+        gateway=logos.gateway(g.db),
+        active_logo=one(
+            "select * from operators where id=?", request.args.get("logo", type=int)
+        ),
+        book_mode="bq" in request.args
+        or "bp" in request.args
+        or request.form.get("op") == "books",
+        bc=bc,
+        bs=bs,
+        collections=sql(
+            "select collection,count(*) from books where collection!='' group by collection order by fold(collection)"
+        ).fetchall(),
         books_list=sql(
-            "select id,title,author from books where instr(fold(title||' '||author),?) order by id desc limit 21 offset ?",
+            "select id,title,author,collection from books where (?='' or collection=?) and instr(fold(title||' '||author),?) order by "
+            + sort
+            + " limit 21 offset ?",
+            bc,
+            bc,
             bq.casefold(),
             bp,
         ).fetchall(),
         bq=bq,
         bp=bp,
+        rss=channels_config(),
         channels=[
             (
                 k,
-                v[0],
-                feeds.cached(k),
+                channels_config().get(k, {}).get("name", v[0]),
+                feed_data(k),
                 one("select 1 from hidden_feeds where kind=?", k),
             )
             for k, v in feeds.SOURCES.items()
         ],
         articles=sql("select * from articles order by id desc"),
-        directory=sql("select * from links order by section"),
         results=results,
         cats=categories(),
         **chat.admin_data(),

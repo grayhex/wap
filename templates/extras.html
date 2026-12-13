@@ -1,0 +1,25 @@
+{% if preferences %}
+{% if g.v=="x" %}<p class="line"><a href="{{u(lite=1 if graphics else 0)}}">{{"Без картинок" if graphics else "С картинками"}}</a></p>{% endif %}
+<p class="sub">Тема</p>
+{% for key,name in skins.items() %}<p class="line"><a href="{{skin_links[key]}}">{{name}}</a>{{' ✓' if g.skin==key}}</p>{% endfor %}
+<p><a href="{{skin_links.auto}}">Как на сайте</a></p>
+<p class="sub">Шрифт</p>
+{% if g.v=='h' %}<p>{% for px in [14,16,18] %}<button data-font="{{px}}">{{px}}</button> {% endfor %}</p>
+{% else %}{% for k,name in [('small','Мелкий'),('medium','Средний'),('large','Крупный')] %}<p class="line"><a href="{{u('/preferences',font=k)}}">{{name}}</a>{{' ✓' if font==k}}</p>{% endfor %}{% endif %}
+{% endif %}
+{% if software %}
+<div class="software">
+{% if graphics and not photos %}<p class="picture"><img src="{{asset('/preview/'~software.id) if software.preview else ('/static/game48.png' if software.cat==1 else '/static/app48.png')}}" width="48" height="48" alt=""/></p>{% endif %}
+{% if vendor %}<p>{% if graphics %}<img src="/static/i11.png" alt=""/> {% endif %}{{vendor|xmltext}}</p>{% endif %}
+{% if software.genre and software.genre!='Прочее' %}<p>{{software.genre|xmltext}}</p>{% endif %}
+{% if description %}<p>{{description|xmltext}}</p>{% endif %}
+<p class="sub">Загрузить · версии</p>
+{% for b in builds %}<div class="build">
+{% if b.variant %}<b>{{b.variant|xmltext}}</b><br/>{% endif %}
+{% if b.screen %}<span class="badge screen">{{b.screen|xmltext}}</span> {% endif %}
+{% for tag in b.tags %}<span class="badge{{' spec' if not loop.first}}">{{'v' if loop.first}}{{tag|xmltext}}</span> {% endfor %}
+<p class="jar-download">{% if graphics %}<img src="/static/i2.png" alt=""/> {% endif %}<a href="{{b.jar}}"><b>Скачать JAR</b></a> {{b.size}} · <a href="{{b.jad}}">JAD</a> <span>↓{{b.downloads}}</span></p>
+</div>{% endfor %}
+</div>
+{% endif %}
+{% if operators %}{% for o in operators %}<div class="line"><a href="{{u('/tools/logo',id=o.id,p=position,**logo_args)}}">{% if graphics %}<img src="/operator/{{o.id}}.png" width="72" height="14" alt=""/> {% endif %}№{{o.id}} {{o.title|xmltext}}</a></div>{% endfor %}{% endif %}

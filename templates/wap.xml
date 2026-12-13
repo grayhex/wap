@@ -8,6 +8,7 @@
 {% if note %}{{note|xmltext}}<br/>{% endif %}
 {% if generated %}<img src="{{generated}}" alt="Готово"/><br/>{% endif %}
 
+{% for o in operators %}{% if graphics %}<img src="/operator/{{o.id}}.wbmp" alt=""/><br/>{% endif %}<a href="{{u('/tools/logo',id=o.id,p=position,**logo_args)}}">№{{o.id}} {{o.title[:12]|xmltext}}</a><br/>{% endfor %}
 {% for p in chat_posts %}{{p.created[11:16]}} <a href="{{u('/user/'~p.author)}}">{{p.name|xmltext}}</a>{{'*' if p.ismod}}: {{p.text|xmltext}}<br/>{% endfor %}
 {% if form %}
 {% for key,label in form[1] %}{{label}}<input name="{{key}}" size="8" maxlength="{{limit or (120 if key=='msg' else 32)}}" emptyok="true"/><br/>{% endfor %}

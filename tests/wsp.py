@@ -26,7 +26,7 @@ def probe(domain, gateway):
                 "/feeds/news?v=w",
                 "/feeds/stars?v=w",
                 "/feeds/jokes?v=w",
-                "/sites?v=w",
+                "/operator/1.wbmp",
                 "/files?v=w",
                 "/chat?v=w",
                 "/login?v=w",
