@@ -41,6 +41,8 @@ MIME = {
 }
 MIME["3gp"] = "video/3gpp"
 MODELS = {
+    "Alcatel OT 715": ("96x90", "wbmp"),
+    "Nokia E72": ("320x240", "jar jad mid mp3 gif png jpg jpeg 3gp mp4 sis sisx py"),
     "Nokia 3310": ("72x14", "otb"),
     "Siemens ME45": ("96x54", "wbmp"),
     "Sony Ericsson K790": ("240x320", "jar jad mid mp3 thm gif png jpg jpeg 3gp mp4"),
@@ -218,6 +220,24 @@ def inspect(raw, ext):
     return size, info, preview
 
 
+def compatible_models(cat, ext, size):
+    models = ";".join(
+        m
+        for m, (screen, formats) in MODELS.items()
+        if ext in formats.split()
+        and (
+            not size
+            or cat != 5
+            or screen == size
+            or (ext == "wbmp" and m == "Alcatel OT 715" and size == "96x54")
+        )
+        and (ext != "thm" or "K790" in m)
+    )
+    if size == "72x14" and ext == "wbmp":
+        models = "Nokia 3310 (OTA);Siemens ME45 (просмотр);Alcatel OT 715 (просмотр)"
+    return models
+
+
 def add(db, cat, name, raw, title="", body="", root=ROOT):
     ext = Path(name).suffix.lower()[1:]
     check(ext != "py" or name == "dice.py" and raw == Path("seed/dice.py").read_bytes())
@@ -250,15 +270,7 @@ def add(db, cat, name, raw, title="", body="", root=ROOT):
         ).fetchone()
         check(jar)
         return "JAD проверен, используется локальный JAR №" + str(jar["id"])
-    models = ";".join(
-        m
-        for m, (screen, formats) in MODELS.items()
-        if ext in formats.split()
-        and (not size or cat != 5 or screen == size)
-        and (ext != "thm" or "K790" in m)
-    )
-    if size == "72x14" and ext == "wbmp":
-        models = "Nokia 3310 (OTA);Siemens ME45 (просмотр)"
+    models = compatible_models(cat, ext, size)
     title = title or (info.split(" · ")[0] if ext == "jar" else Path(name).stem)
     check(title.strip())
     db.execute(

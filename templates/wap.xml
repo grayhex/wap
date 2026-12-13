@@ -3,7 +3,7 @@
 <wml><head><meta http-equiv="Cache-Control" content="no-cache"/></head>
 <card id="a" title="GPRS club"><p>
 {% if mono and graphics %}<img src="/d/{{mono}}.wbmp" alt="WBMP"/>{% elif home %}{% if graphics %}<img src="/static/wap.wbmp" alt="GPRS club"/>{% else %}GPRS club{% endif %}<br/>Меню:{% else %}<b>{{title|xmltext}}</b>{% endif %}<br/>
-{% if file and file.preview and graphics %}<img src="/pic/{{file.id}}.wbmp" alt="Фото"/><br/>{% endif %}
+{% if file and file.preview and graphics %}<img src="/pic/{{file.id}}.wbmp{% if g.ot715 %}?ot=715{% endif %}" alt="Фото"/><br/>{% endif %}
 {% if note %}{{note|xmltext}}<br/>{% endif %}
 {% if generated %}<img src="{{generated}}" alt="Готово"/><br/>{% endif %}
 

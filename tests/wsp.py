@@ -14,10 +14,13 @@ def probe(domain, gateway):
                 "/static/wap.wbmp",
                 "/static/get.wbmp",
                 "/pic/12.wbmp",
+                "/pic/12.wbmp?ot=715",
                 "/search?v=w",
                 "/f/12?v=w",
                 "/guest?v=w",
                 "/books?v=w",
+                "/books?v=w&by=author",
+                "/books?v=w&by=title",
                 "/feeds?v=w",
                 "/feeds/weather?v=w",
                 "/feeds/news?v=w",
@@ -40,7 +43,7 @@ def probe(domain, gateway):
             url = ("http://" + domain + path).encode()
             if len(url) > 127:
                 raise ValueError("Use a shorter domain for this probe")
-            image = path.endswith(".wbmp")
+            image = path.partition("?")[0].endswith(".wbmp")
             accept = b"\x80\xa1" if image else b"\x80\x94"
             sock.sendto(bytes([tid, 64, len(url)]) + url + accept, (gateway, 9200))
             data = sock.recv(8192)
@@ -58,7 +61,8 @@ def probe(domain, gateway):
                         break
                 body = data[pos + length :]
                 assert body[:2] == bytes(2)
-                assert 0 < body[2] <= 96 and 0 < body[3] <= 54
+                height = 90 if path.endswith("?ot=715") else 54
+                assert 0 < body[2] <= 96 and 0 < body[3] <= height
                 assert len(body) == 4 + (body[2] + 7) // 8 * body[3]
             else:
                 assert b"GPRS club" in data and b"<wml>" not in data

@@ -1,17 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html PUBLIC "-//WAPFORUM//DTD XHTML Mobile 1.0//EN" "http://www.wapforum.org/DTD/xhtml-mobile10.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml" xml:lang="ru"><head><title>{{title|xmltext}}</title>
+{% set text,link,bar,tint,line,muted,bg={
+'red':('5b3733','7c152d','a32132','ffefe7','eccec1','89695a','ffffff'),
+'blue':('12354d','093c86','135086','e3f4ff','afd7ea','4c647b','ffffff'),
+'green':('204223','105625','26682d','e4f5db','bbd8ad','526e48','ffffff'),
+'gray':('21252c','2c415a','455262','eceef1','c1c7cc','545f69','ffffff'),
+'dark':('d2e4f6','bbe4ff','254262','142f4d','315474','b0c8df','0b1e32')
+}[g.skin] %}
 <style type="text/css">
-body{margin:0;color:#5b3733;background:white;font:small sans-serif}
-p,div,form{padding:1px 4px;margin:0}a{color:#7c152d;text-decoration:none}a:focus,a:active{color:white;background:#93132c}
-div{line-height:17px}span{color:#89695a}img{border:0;vertical-align:middle}input{font-size:small;max-width:95%}
-.bar{background:#a31632{% if graphics %} url(/static/club.png) no-repeat;padding-left:19px{% endif %};color:white;padding-top:0;padding-bottom:0;line-height:23px;font-size:small;font-weight:bold}
-.logo,.sub{background:#a32132{% if graphics %} url(/static/cherry.png) repeat-x{% endif %};text-align:center;color:white;padding:2px;border-top:2px solid white;border-bottom:2px solid white}
+body{margin:0;color:#{{text}};background:#{{bg}};font:small sans-serif}
+p,div,form{padding:1px 4px;margin:0}a{color:#{{link}};text-decoration:none}a:focus,a:active{color:white;background:#{{bar}}}
+div{line-height:17px}span{color:#{{muted}}}img{border:0;vertical-align:middle}input{font-size:small;max-width:95%}
+.bar{background:#{{bar}}{% if graphics %} url(/static/{{'club' if g.skin=='red' else g.skin}}.png) no-repeat;padding-left:19px{% endif %};color:white;padding-top:0;padding-bottom:0;line-height:23px;font-size:small;font-weight:bold}
+.logo,.sub{background:#{{bar}}{% if graphics %} url(/static/{{'cherry' if g.skin=='red' else g.skin}}.png) {{'repeat-x' if g.skin=='red' else 'no-repeat'}}{% endif %};text-align:center;color:white;padding:2px;border-top:2px solid #{{bg}};border-bottom:2px solid #{{bg}}}
 .logo{font-weight:bold}.sub a{color:white}
-.picture{text-align:center;background:#ffefe7;padding:3px 0}.line{border-bottom:1px dotted #eccec1}
-.quick{background:#ffefe7;text-align:center;line-height:15px;padding:2px 0}
-.sky{background:#ffefe7{% if graphics %} url(/static/mist.png) repeat-x{% endif %};border-bottom:1px solid #f6cdbd;padding:2px 0}
-.club{padding:3px 0{% if graphics %};background:white url(/static/corner.png) no-repeat right top{% endif %}}
+.picture{text-align:center;background:#{{tint}};padding:3px 0}.line{border-bottom:1px dotted #{{line}}}
+.quick{background:#{{tint}};text-align:center;line-height:15px;padding:2px 0}
+.sky{background:#{{tint}}{% if graphics and g.skin=='red' %} url(/static/mist.png) repeat-x{% endif %};border-bottom:1px solid #{{line}};padding:2px 0}
+.club{padding:3px 0{% if graphics and g.skin=='red' %};background:#{{bg}} url(/static/corner.png) no-repeat right top{% endif %}}
 </style></head>
 <body>
 {% if home %}{% include 'mp-home.xml' %}
@@ -21,14 +28,15 @@ div{line-height:17px}span{color:#89695a}img{border:0;vertical-align:middle}input
 {% if mono %}<p><img src="/d/{{mono}}.wbmp" alt="WBMP"/></p>{% endif %}
 {% if note %}<p>{{note|xmltext}}</p>{% endif %}
 {% if form %}<form action="{{u(form[2])}}" method="{{'get' if form[2] in ('/files','/books') else 'post'}}"><p>
-<input type="hidden" name="v" value="x"/>{% if not graphics %}<input type="hidden" name="lite" value="1"/>{% endif %}{% if request.args.view=='1' %}<input type="hidden" name="view" value="1"/>{% endif %}
+<input type="hidden" name="v" value="x"/>{% if request.args.skin in skins %}<input type="hidden" name="skin" value="{{g.skin}}"/>{% endif %}{% if not graphics %}<input type="hidden" name="lite" value="1"/>{% endif %}{% if request.args.view=='1' %}<input type="hidden" name="view" value="1"/>{% endif %}
 {% if g.ticket %}<input type="hidden" name="s" value="{{g.ticket}}"/><input type="hidden" name="csrf" value="{{g.ticket}}"/>{% endif %}
-{% for k,l in form[1] %}{{l}}<br/><input name="{{k}}" type="text" size="11" maxlength="{{limit or 120}}"/><br/>{% endfor %}
+{% for k,l in form[1] %}{{l}}<br/><input name="{{k}}" type="text" size="11" maxlength="{{limit or 120}}"/>{% if form[2]!='/books' %}<br/>{% endif %}{% endfor %}
 <input type="submit" value="{{form[0]}}"/></p></form>{% endif %}
 {% for label,href in rows %}
-<div class="line">{% if graphics and icons and loop.index<=icons|length %}<img src="/static/i{{icons[loop.index0]}}.png" alt=""/> {% elif graphics and thumbs and href in thumbs %}<img src="/preview/{{thumbs[href]}}" width="32" alt=""/> {% else %}· {% endif %}<a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{{label|xmltext}}</a></div>
+{% if shelf and loop.index==3 %}<p class="sub">Новые книги</p>{% endif %}
+<div class="line">{% if graphics and request.path=='/books' and not alphabet %}<img src="/static/reader.png" alt=""/> {% elif graphics and icons and loop.index<=icons|length %}<img src="/static/i{{icons[loop.index0]}}.png" alt=""/> {% elif graphics and thumbs and href in thumbs %}<img src="/preview/{{thumbs[href]}}" width="32" alt=""/> {% else %}· {% endif %}<a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{{label|xmltext}}</a></div>
 {% endfor %}
 {% endif %}
 <p class="sub">{% if not home %}<a accesskey="0" href="{{u()}}">Главная</a> · {% endif %}{% if g.user %}<a href="{{u('/account')}}">Кабинет +{{g.unread}}</a>{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}</p>
 {% if g.user %}<form action="{{u('/logout')}}" method="post"><p><input type="hidden" name="csrf" value="{{g.csrf}}"/><input type="submit" value="Выход"/></p></form>{% endif %}
-<p class="quick"><a href="{{u(lite=1 if graphics else 0)}}">{{"Без картинок" if graphics else "С картинками"}}</a> · <a href="/?v=w">WML</a> · <a href="/?v=h">HTML</a></p></body></html>
+<p class="quick"><a href="{{u(lite=1 if graphics else 0)}}">{{"Без картинок" if graphics else "С картинками"}}</a> · <a href="/?v=w">WML</a> · <a href="/?v=h">HTML</a></p><p class="quick">Тема · {% for key,name in skins.items() %}<a href="{{skin_links[key]}}">{% if key==g.skin %}<b>{{name}}</b>{% else %}{{name}}{% endif %}</a> · {% endfor %}<a href="{{skin_links.auto}}">Авто</a></p></body></html>
