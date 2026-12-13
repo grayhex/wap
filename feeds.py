@@ -204,6 +204,7 @@ if __name__ == "__main__":
 
     CACHE.mkdir(parents=True, exist_ok=True)
     while True:
+        (CACHE / ".heartbeat").touch()
         for kind in SOURCES:
             update(kind)
         if "--once" in sys.argv:

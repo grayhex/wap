@@ -1,0 +1,58 @@
+{
+	admin off
+	auto_https off
+	servers :8091 {
+		trusted_proxies static {$NGINX_IP}
+		trusted_proxies_strict
+		client_ip_headers X-Real-IP X-Forwarded-For
+	}
+}
+
+(portal) {
+	reverse_proxy app:5050 {
+		header_up X-Forwarded-For {client_ip}
+		header_up X-Forwarded-Proto {args[0]}
+		header_up -Forwarded
+		header_up -X-Forwarded-Ssl
+		header_up -X-Forwarded-Protocol
+	}
+}
+
+(wap) {
+	@private path /admin* /register* /pin*
+	respond @private 403
+	import portal http
+}
+
+# Only the host bridge gateway can act as Nginx. Do not trust the radio network.
+:8091 {
+	@foreign not remote_ip {$NGINX_IP}
+	handle @foreign {
+		respond 403
+	}
+	@web {
+		host {$DOMAIN}
+		header X-Forwarded-Proto https
+	}
+	handle @web {
+		import portal https
+	}
+	@mobile host {$WAP_DOMAIN}
+	handle @mobile {
+		import wap
+	}
+	handle {
+		respond 403
+	}
+}
+
+# Kannel's HTTP proxy. Never forward a request to an arbitrary host.
+:80 {
+	@mobile host {$WAP_DOMAIN}
+	handle @mobile {
+		import wap
+	}
+	handle {
+		respond 403
+	}
+}
