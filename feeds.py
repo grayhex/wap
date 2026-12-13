@@ -1,4 +1,4 @@
-"""Fixed upstreams only. Run outside the HTTP process with a dedicated cache."""
+"""Configurable RSS and fixed weather/horoscope providers. Run outside the HTTP process with a dedicated cache."""
 
 import hashlib
 import html
@@ -84,6 +84,88 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+RSS = ("news", "jokes")
+CONFIG = Path(os.getenv("RSS_CONFIG", Path(os.getenv("DATA", "data")) / "rss.json"))
+
+
+def settings(db):
+    result = {}
+    for kind in RSS:
+        name, source, url = SOURCES[kind]
+        row = db.execute(
+            "select value from settings where key=?", ("rss_" + kind,)
+        ).fetchone()
+        result[kind] = (
+            json.loads(row[0])
+            if row
+            else {
+                "name": name,
+                "source": source,
+                "url": url,
+                "limit": 15,
+                "minutes": 30,
+            }
+        )
+    return result
+
+
+def export(db):
+    # Feed worker has no access to the application DB or to user content.
+    import tempfile
+
+    with tempfile.NamedTemporaryFile(dir=CONFIG.parent, delete=False, mode="w") as f:
+        json.dump(settings(db), f)
+    Path(f.name).replace(CONFIG)
+
+
+def validate_url(url):
+    u = urlsplit(url)
+    if (
+        not re.fullmatch(r"https://[a-zA-Z0-9.-]+/[^\s\\#]*", url)
+        or not re.fullmatch(r"[a-z0-9.-]+\.[a-z]{2,63}", u.hostname or "")
+        or not url.isascii()
+    ):
+        raise ValueError("Нужен публичный HTTPS URL")
+    return u
+
+
+def fetch_rss(url):
+    # Pin a public address for the TCP connection. Keep the hostname for TLS/SNI.
+    import ipaddress
+    import socket
+    from http.client import HTTPSConnection
+
+    u = validate_url(url)
+    addresses = socket.getaddrinfo(u.hostname, 443, type=socket.SOCK_STREAM)
+    for record in addresses:
+        ip = ipaddress.ip_address(record[4][0])
+        if not ip.is_global or ip.is_multicast or ip.is_reserved:
+            raise ValueError("Закрытая сеть")
+    ip = addresses[0][4][0]
+
+    class Pinned(HTTPSConnection):
+        def connect(self):
+            with socket.create_connection((ip, 443), timeout=10) as sock:
+                self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+    conn = Pinned(u.hostname, timeout=10)
+    try:
+        conn.request(
+            "GET",
+            u.path + ("?" + u.query if u.query else ""),
+            headers={"User-Agent": "GPRS-club/1.0 RSS"},
+        )
+        with conn.getresponse() as res:
+            if res.status != 200:
+                raise ValueError(f"HTTP {res.status}")
+            data = res.read(512001)
+            if len(data) > 512000:
+                raise ValueError("Размер ленты")
+            return data
+    finally:
+        conn.close()
+
+
 def fetch(url):
     with build_opener(NoRedirect).open(url, timeout=10) as res:
         data = res.read(512001)
@@ -96,7 +178,7 @@ def plain(text):
     return " ".join(html.unescape(re.sub(r"<[^>]*>", " ", text or "")).split())
 
 
-def parse(kind, raw):
+def parse(kind, raw, url=None):
     root = fromstring(raw, forbid_dtd=True)
     if kind == "stars":
         date = root.find("date").attrib["today"]
@@ -111,7 +193,9 @@ def parse(kind, raw):
         link = item.findtext("link", "").strip()
         if (
             not title
-            or not link.startswith("https://" + urlsplit(SOURCES[kind][2]).netloc + "/")
+            or not link.startswith(
+                "https://" + urlsplit(url or SOURCES[kind][2]).netloc + "/"
+            )
             or re.search(r"[\s$\\]", link)
         ):
             continue
@@ -175,9 +259,14 @@ def weather(city):
     )
 
 
-def cached(kind):
+def cached(kind, config=None):
     try:
-        return json.loads((CACHE / (kind + ".json")).read_text())
+        doc = json.loads((CACHE / (kind + ".json")).read_text())
+        if config and doc.get("url", SOURCES[kind][2]) != config["url"]:
+            raise FileNotFoundError
+        if config:
+            doc["items"] = doc["items"][: config["limit"]]
+        return doc
     except FileNotFoundError:
         return {"items": [], "updated": "ещё нет данных", "failed": False}
 
@@ -196,8 +285,9 @@ def thumbnail(url):
     return key
 
 
-def update(kind):
-    doc = cached(kind)
+def update(kind, config=None):
+    doc = cached(kind, config)
+    url = config["url"] if config else SOURCES[kind][2]
     try:
         partial = False
         if kind == "weather":
@@ -212,7 +302,8 @@ def update(kind):
             if partial and items == doc["items"]:
                 raise ValueError("Нет свежей погоды")
         else:
-            items = parse(kind, fetch(SOURCES[kind][2]))
+            data = fetch_rss(url) if url != SOURCES[kind][2] else fetch(url)
+            items = parse(kind, data, url)[: config["limit"] if config else 15]
         if kind == "news":
             items = [(t, b, l, thumbnail(pic)) for t, b, l, pic in items]
             keep = {pic + ".jpg" for _, _, _, pic in items}
@@ -233,6 +324,7 @@ def update(kind):
     except SOURCE_ERRORS as exc:
         log.warning("%s: %s", kind, exc)
         doc["failed"] = True
+    doc["url"] = url
     tmp = CACHE / (kind + ".tmp")
     tmp.write_text(json.dumps(doc, ensure_ascii=False))
     tmp.replace(CACHE / (kind + ".json"))
@@ -242,10 +334,22 @@ if __name__ == "__main__":
     import sys
 
     CACHE.mkdir(parents=True, exist_ok=True)
+    schedule = {}
     while True:
         (CACHE / ".heartbeat").touch()
+        try:
+            configs = json.loads(CONFIG.read_text())
+        except FileNotFoundError:
+            configs = {}
         for kind in SOURCES:
-            update(kind)
+            config = configs.get(kind)
+            last, deadline = schedule.get(kind, (None, 0))
+            if config != last or time.monotonic() >= deadline:
+                update(kind, config)
+                schedule[kind] = (
+                    config,
+                    time.monotonic() + 60 * (config["minutes"] if config else 30),
+                )
         if "--once" in sys.argv:
             break
-        time.sleep(1800)
+        time.sleep(30)

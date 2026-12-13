@@ -9,9 +9,9 @@
 'dark':('eeeeee','ffffff','373737','242424','555555','cdcdcd','121212')
 }[g.skin] %}
 <style type="text/css">
-body{margin:0;color:#{{text}};background:#{{bg}};font:small sans-serif}
+body{margin:0;color:#{{text}};background:#{{bg}};font:{{font}} sans-serif}
 p,div,form{padding:1px 4px;margin:0}a{color:#{{link}};text-decoration:none}a:focus,a:active{color:white;background:#{{bar}}}
-div{line-height:17px}span{color:#{{muted}}}img{border:0;vertical-align:middle}input{font-size:small;max-width:95%}
+div{line-height:1.35}.logo img{max-width:100%;height:auto}.foot{text-align:center}.software{overflow-wrap:anywhere}.software p{padding:3px}.build{border-bottom:1px dotted #{{line}};padding:4px}.badge{overflow-wrap:anywhere;background:#{{bar}};color:white;padding:1px 3px;line-height:1.7}.spec{background:#426477}.screen{background:#326843}span{color:#{{muted}}}img{border:0;vertical-align:middle}input{font-size:small;max-width:95%}
 .bar{background:#{{bar}}{% if graphics %} url(/static/{{'club' if g.skin=='red' else g.skin}}.png?r=2) repeat-x;padding-left:5px{% endif %};color:white;padding-top:0;padding-bottom:0;line-height:23px;font-size:small;font-weight:bold}
 .sub{background:#{{bar}}{% if graphics %} url(/static/{{'cherry' if g.skin=='red' else g.skin}}.png?r=2) repeat-x{% endif %};text-align:center;color:white;padding:2px;border-top:2px solid #{{bg}};border-bottom:2px solid #{{bg}}}
 .logo{background:transparent;text-align:center;padding:4px 0;font-weight:bold}{% if g.skin=="dark" %}a{text-decoration:underline}.sub a{text-decoration:none}a:focus,a:active{color:#111;background:white}{% endif %}.sub a{color:white}
@@ -24,6 +24,7 @@ div{line-height:17px}span{color:#{{muted}}}img{border:0;vertical-align:middle}in
 {% if home %}{% include 'mp-home.xml' %}
 {% else %}<p class="bar">{{title|xmltext}}</p>
 {% include 'gallery.html' %}
+{% include 'extras.html' %}
 {% if graphics and file and file.preview %}<p class="picture"><img {% if file.ext!='wbmp' %}width="144" {% endif %}src="{{asset('/preview/'~file.id)}}" alt="Фото"/></p>{% endif %}
 {% if generated %}<p><img src="{{generated}}" alt="Готово"/></p>{% endif %}
 {% if mono %}<p><img src="{{asset('/d/'~mono~'.wbmp')}}" alt="WBMP"/></p>{% endif %}
@@ -36,13 +37,13 @@ div{line-height:17px}span{color:#{{muted}}}img{border:0;vertical-align:middle}in
 {% if g.ticket %}<input type="hidden" name="s" value="{{g.ticket}}"/><input type="hidden" name="csrf" value="{{g.ticket}}"/>{% endif %}
 {% for k,l in form[1] %}{{l}}<br/><input name="{{k}}" type="text" size="11" maxlength="{{limit or 120}}"/>{% if form[2]!='/books' %}<br/>{% endif %}{% endfor %}
 <input type="submit" value="{{form[0]}}"/></p></form>{% endif %}
-{% if game_page %}<p class="sub">Загрузить · версии</p>{% endif %}
+{% if catalog %}<p class="quick"><a href="{{u('/search')}}">Поиск и подбор</a> · <a href="{{u('/files',sort='new')}}">Новинки</a> · <a href="{{u('/files',sort='top')}}">Хиты</a></p>{% endif %}
 {% for label,href in rows %}
-{% if shelf and loop.index==3 %}<p class="sub">Новые книги</p>{% endif %}
-<div class="line">{% if graphics and request.path=='/books' and not alphabet %}<img src="/static/reader.png" alt=""/> {% elif graphics and icons and loop.index<=icons|length %}<img src="/static/i{{icons[loop.index0]}}.png?r=2" alt=""/> {% elif graphics and thumbs and href in thumbs %}<img src="{{asset('/preview/'~thumbs[href])}}" width="32" alt=""/> {% else %}· {% endif %}<a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{{label|xmltext}}</a></div>
+{% if shelf and loop.index==shelf_start %}<p class="sub">Новые книги</p>{% endif %}
+<div class="line">{% if graphics and request.path=='/books' and not alphabet %}<img src="/static/reader.png" alt=""/> {% elif graphics and icons and loop.index<=icons|length %}<img src="/static/i{{icons[loop.index0]}}.png?r=2" alt=""/> {% elif graphics and thumbs and href in thumbs %}<img src="{{thumbs[href]}}" width="32" {% if fixed is sameas true or href in fixed %}height="32"{% endif %} alt=""/> {% else %}· {% endif %}<a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{{label|xmltext}}</a></div>
 {% endfor %}
 {% endif %}
 <p class="sub">{% if not home %}<a href="{{back}}">« Назад</a> · <a accesskey="0" href="{{u()}}">Главная</a> · {% endif %}{% if g.user %}<a href="{{u('/account')}}">Кабинет</a> · <a href="{{u('/mail')}}">ЛС +{{g.unread}}</a>{% if not home %}{% if g.chat %} | <a class="chat-count" href="{{u('/chat')}}">Чат +{{g.new_chat}} · {{g.chat.name|xmltext}}</a>{% endif %}{% endif %}{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}</p>
 {% if g.user %}<form action="{{u('/logout')}}" method="post"><p><input type="hidden" name="csrf" value="{{g.csrf}}"/><input type="submit" value="Выход"/></p></form>{% endif %}
 <p class="quick"><a href="{{u('/online')}}">{{online}}</a></p>
-<p class="quick"><a href="{{u(lite=1 if graphics else 0)}}">{{"Без картинок" if graphics else "С картинками"}}</a> · <a href="/?v=w">WML</a> · <a href="/?v=h">HTML</a></p><p class="quick">Тема · {% for key,name in skins.items() %}<a href="{{skin_links[key]}}">{% if key==g.skin %}<b>{{name}}</b>{% else %}{{name}}{% endif %}</a> · {% endfor %}<a href="{{skin_links.auto}}">Авто</a></p></body></html>
+{% include 'foot.html' %}</body></html>

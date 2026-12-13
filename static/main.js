@@ -114,8 +114,8 @@ if (batch) {
   for (const form of document.querySelectorAll(".manage form")) {
     form.addEventListener("submit", (event) => {
       const op = form.elements.op?.value;
-      if (op === "unpublish" || (op === "batch" && batch.elements.command.value === "unpublish")) {
-        if (!confirm("Удалить отмеченные файлы с сервера?")) event.preventDefault();
+      if (["unbook","unlogo","unpublish"].includes(op) || (op === "batch" && batch.elements.command.value === "unpublish")) {
+        if (!confirm("Удалить выбранные материалы с сервера?")) event.preventDefault();
       }
     });
   }

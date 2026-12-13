@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" class="{{'cms' if admin_panel else g.skin}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}{% if not home %} — GPRS club{% endif %}</title>
-<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=3"><script src="/static/main.js?r=3" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css?r=2"><script defer src="/static/cms.js?r=2"></script>{% endif %}</head>
+<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=4"><script src="/static/main.js?r=4" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css?r=5"><script defer src="/static/cms.js?r=5"></script>{% endif %}</head>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{g.csrf}}">{% endmacro %}
 {% macro logout() %}<form action="{{u('/logout')}}" method="post">{{csrf()}}<button>Выйти</button></form>{% endmacro %}
 {% macro thumb(f) %}
@@ -9,16 +9,15 @@
 {% endmacro %}
 {% macro links() %}
 {% if note %}<p>{{note}}</p>{% endif %}
-{% if game_page %}<h2>Загрузить · версии</h2>{% endif %}
 {% for label,href in rows %}
-{% if shelf and loop.index==3 %}<h2>Последние поступления</h2>{% endif %}
-<div><a href="{{href}}">{% if request.path=='/books' and not alphabet %}<img class="rowicon" src="/static/reader.png" alt="">{% elif icons and loop.index<=icons|length %}<img class="rowicon" src="/static/i{{icons[loop.index0]}}.png" alt="">{% endif %}{{label}}</a></div>
+{% if shelf and loop.index==shelf_start %}<h2>Последние поступления</h2>{% endif %}
+<div><a href="{{href}}">{% if thumbs and href in thumbs %}<img class="thumb" src="{{thumbs[href]}}" alt="">{% elif request.path=='/books' and not alphabet %}<img class="rowicon" src="/static/reader.png" alt="">{% elif icons and loop.index<=icons|length %}<img class="rowicon" src="/static/i{{icons[loop.index0]}}.png" alt="">{% endif %}{{label}}</a></div>
 {% endfor %}
 {% endmacro %}
 <body class="{{'admin' if request.path=='/admin'}}">
 <header>
 {% if home %}<div class="welcome">ДОБРО ПОЖАЛОВАТЬ</div>{% endif %}
-<a class="brand{{' original' if not custom_logo}}" href="{{u()}}"><img src="{{ ('/brand/hd.png' if g.skin=='dark' else '/brand/h.png') if custom_logo else '/static/gprs.svg?r=2'}}" alt="GPRS club"></a>
+<a class="brand{{' original' if not custom_logo}}" href="{{u()}}"><img src="{{ ('/brand/hd.png' if g.skin=='dark' else '/brand/h.png') if custom_logo else '/static/gprs.svg?r=5'}}" alt="GPRS club"></a>
 <nav><div>
 {% if g.user %}<a href="{{u('/account')}}">{{g.user.name}}</a> | <a class="mail-count" href="{{u('/mail')}}">Письма +{{g.unread}}</a>{% if g.chat %} | <a class="chat-count" href="{{u('/chat')}}">Чат +{{g.new_chat}} · {{g.chat.name|xmltext}}</a>{% endif %}{% else %}<a href="{{u('/login')}}">Вход</a> | <a href="{{u('/register')}}">Регистрация</a>{% endif %}
 </div>
@@ -39,26 +38,21 @@
 </div>
 <div class="shortcuts"><a href="{{u('/files',sort='new')}}">Новинки</a> | <a href="{{u('/files',sort='top')}}">Хиты</a> | <a href="{{u('/search')}}">Поиск</a></div>
 <h2><i class="i26"></i><a href="{{u('/tools')}}">Сервисы [{{tools_count}}]</a></h2>
-{{entry(15,u('/tools/logo'),'Свой логотип 72×14')}}
+{{entry(15,u('/tools/logo'),'Логотипы оператора',logo_count)}}
 {{entry(16,u('/tools/sms'),'Счётчик SMS')}}
 {{entry(17,u('/tools/latin'),'Транслит')}}
 {{entry(18,u('/tools/qr'),'Генератор QR-кодов')}}
 {{entry(19,u('/tools/memo'),'Заметка с ПК')}}
 <h2><i class="i13"></i>Полезная информация</h2>
 {{entry(12,u('/tools/phones'),'Каталог телефонов',phone_count)}}
-{{entry(13,u('/sites'),'Каталог WAP-сайтов',counts.links)}}
 {{entry(20,u('/journal'),'Новости и статьи',counts.articles)}}
-<h2><i class="i21"></i><a href="{{u('/books')}}">Библиотека [{{counts.books}}]</a></h2>
-<div class="shortcuts"><a href="{{u('/books',by='author')}}">Авторы</a> | <a href="{{u('/books',by='title')}}">Названия</a> | <a href="{{u('/books')}}">Новые книги</a></div>
+{{entry(21,u('/books'),'Библиотека',counts.books)}}
 {% if channels %}
 <h2><i class="i14"></i><a href="{{u('/feeds')}}">Ленты [{{channels|sum(attribute=2)}}]</a></h2>
 {% for kind,name,n in channels %}{{entry({'weather':22,'news':20,'stars':23,'jokes':24}[kind],u('/feeds/'~kind),name,n)}}{% endfor %}
 {% endif %}
 <h2><i class="i9"></i>Общение</h2>
 {% for label,href,n in community %}{{entry([9,10,25,11][loop.index0],href,label,n)}}{% endfor %}
-{{entry(16,u('/tools/share'),'Рекомендовать другу')}}
-<h2><i class="i28"></i>Софт у авторов</h2>
-{% for a in groups %}{{entry(28,u('/sites',group=a.i),a.section,a.n)}}{% endfor %}
 {% elif catalog or (request.path=='/search' and not picker) %}
 <h1>{{title}}</h1>
 {% if folder_url %}<div class="strip"><a href="{{folder_url}}">Папки по формату и алфавиту</a></div>{% endif %}
@@ -74,7 +68,7 @@
 {% if catalog %}</details>
 {% for f in files %}
 <div class="item">
-<a class="card" href="{{u('/f/'~f.id)}}">{% if f.preview %}{{thumb(f)}}{% endif %}{{f.title}}</a><br>
+<a class="card" href="{{u('/f/'~f.id)}}">{% if f.preview %}{{thumb(f)}}{% elif f.ext in ('jar','sis','sisx','py') %}<img class="thumb" src="/static/app32.png" alt="">{% endif %}{{f.title}}</a><br>
 <small>{% if f.size %}{{f.size}} / {% endif %}{{f.bytes}} Б{% if f.downloads %} · ↓{{f.downloads}}{% endif %}</small>
 [<a href="/d/{{f.id}}.{{f.ext}}">{{f.ext|upper}}</a>]
 {% if f.size=='72x14' %}[<a href="/d/{{f.id}}.otb">OTB</a>]{% endif %}
@@ -87,6 +81,7 @@
 {% else %}
 <section class="single {{'reader' if reader}} {{'alphabet' if alphabet}}"><h2>{{title}}</h2>
 {% include 'gallery.html' %}
+{% include 'extras.html' %}
 {% if file %}{% if file.preview %}<img class="preview {{'operator' if file.size=='72x14'}}" alt="{{file.title}}" src="/preview/{{file.id}}">{% else %}{{thumb(file)}}{% endif %}
 {% if file.ext=='mp3' %}<audio controls src="/d/{{file.id}}.mp3"></audio>{% endif %}
 {% if file.ext=='mp4' %}<video controls src="/d/{{file.id}}.mp4"></video>{% endif %}
@@ -114,12 +109,7 @@
 </main>
 <footer>
 <a class="presence" href="{{u('/online')}}">{{online}}</a>
-<div id="skins">Тема
-{% for key,name in skins.items() %}<a href="{{skin_links[key]}}" {% if g.skin==key %}aria-current="true"{% endif %}>{{name}}</a> · {% endfor %}<a href="{{skin_links.auto}}">Авто</a>
-<br>Шрифт <button data-font="14">14</button> · <button data-font="16">16</button> · <button data-font="18">18</button>
-</div>
-
 {% if not home %}<a href="{{u()}}">На главную</a> | <a href="{{u('/files')}}">Загрузки</a><br>{% endif %}
-<a href="/?v=w">WAP 1.x</a> | <a href="/?v=x&amp;view=1">WAP 2.0</a> | <a href="/">Авто</a><br>GPRS club · gprs-club.ru
+{% include 'foot.html' %}
 </footer>
 </body></html>

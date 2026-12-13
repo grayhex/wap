@@ -146,3 +146,102 @@ async function showMonochrome(canvas){
   }
 }
 showMonochrome(document.querySelector("#mono-logo")).catch(()=>{});
+
+// Keep the original WBMP bit order. The grid is only a display overlay.
+{
+  const form=document.querySelector("#pixel-form"), field=form.elements.bits;
+  const grid=document.querySelector("#grid"), actual=document.querySelector("#actual");
+  const ctx=grid.getContext("2d"), small=actual.getContext("2d");
+  const history=[];
+  let bits, mode=null;
+  function paint() {
+    field.value=Array.from(bits,b=>b.toString(16).padStart(2,"0")).join("");
+    ctx.fillStyle="#c1ccda";
+    ctx.fillRect(0,0,864,168);
+    for(let i=0;i<1008;i++) {
+      const x=i%72,y=Math.floor(i/72);
+      ctx.fillStyle=small.fillStyle=bits[i>>3]&(128>>(i%8))?"white":"black";
+      ctx.fillRect(x*12,y*12,11,11);
+      small.fillRect(x,y,1,1);
+    }
+  }
+  function load(hex) {
+    bits=Uint8Array.from(hex.match(/../g),v=>parseInt(v,16));
+    paint();
+  }
+  function save() {
+    history.push(field.value);
+    if(history.length>50)history.shift();
+  }
+  load(field.value);
+  function stroke(event) {
+    const rect=grid.getBoundingClientRect();
+    const x=Math.floor((event.clientX-rect.left)*72/rect.width);
+    const y=Math.floor((event.clientY-rect.top)*14/rect.height);
+    if(x<0||x>=72||y<0||y>=14)return;
+    const i=y*9+(x>>3), mask=128>>(x%8);
+    if(mode===null)mode=!(bits[i]&mask);
+    if(mode)bits[i]|=mask;else bits[i]&=~mask;
+    paint();
+  }
+  grid.onpointerdown=e=>{save();grid.setPointerCapture(e.pointerId);stroke(e)};
+  grid.onpointermove=e=>{if(mode!==null)for(const p of e.getCoalescedEvents?.() || [e])stroke(p)};
+  grid.onlostpointercapture=()=>{mode=null};
+  document.querySelector("#undo").onclick=()=>{if(history.length)load(history.pop())};
+  document.querySelector("#erase").onclick=()=>{save();bits.fill(255);paint()};
+  document.querySelector("#lettering").onclick=async()=>{
+    const text=document.querySelector("#stamp").value;
+    const res=await fetch("/render/logo.wbmp?text="+encodeURIComponent(text));
+    if(!res.ok)return alert("Проверьте длину надписи");
+    save();
+    bits=new Uint8Array(await res.arrayBuffer(),4);
+    paint();
+  };
+}
+
+{
+  const source=document.querySelector("#drop input"), list=document.querySelector("#auditions");
+  let current, link;
+  function stop(){
+    current?.remove();
+    if(link)URL.revokeObjectURL(link);
+  }
+  function populate(){
+    list.replaceChildren();
+    for(const file of source.files){
+      if(!/\.(mid|midi|mmf|amr|mp3|wav)$/i.test(file.name))continue;
+      const button=document.createElement("button");
+      button.type="button";
+      button.textContent="▶ "+file.name;
+      button.dataset.listen="";
+      button.recording=file;
+      list.append(button);
+    }
+  }
+  source.addEventListener("change",populate);
+  document.querySelector("#drop").addEventListener("drop",populate);
+  document.addEventListener("click",async e=>{
+    const button=e.target.closest("[data-listen]");
+    if(!button)return;
+    stop();
+    const audio=current=new Audio();
+    const data=new FormData();
+    for(const [k,v] of Object.entries({op:"tone",action:"preview",format:"mp3",duration:"30",poly:"16",csrf:document.querySelector("[name=csrf]").value}))data.set(k,v);
+    if(button.recording)data.set("source",button.recording);
+    else data.set("source_id",button.dataset.listen);
+    button.disabled=true;
+    try{
+      const response=await fetch("/admin?v=h",{method:"POST",body:data});
+      if(!response.ok||!response.headers.get("content-type").startsWith("audio/"))throw Error();
+      const blob=await response.blob();
+      if(audio!==current)return;
+      link=URL.createObjectURL(blob);
+      audio.src=link;
+      audio.controls=true;
+      button.after(audio);
+      audio.play().catch(()=>{});
+    }catch{alert("Не удалось прослушать файл. Проверьте формат и размер.")}
+    finally{button.disabled=false}
+  });
+  window.addEventListener("hashchange",stop);
+}

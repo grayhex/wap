@@ -118,6 +118,12 @@ icons = [
 sprite = Image.new("RGBA", (len(icons) * 32, 32))
 for i, art in enumerate(icons, 1):
     sprite.paste(Image.open(BytesIO(vector(art, 32))), ((i - 1) * 32, 0))
+    if i in (1, 2):
+        for size in (32, 48):
+            Image.open(BytesIO(vector(art, size))).quantize(64).save(
+                out / (("game" if i == 1 else "app") + str(size) + ".png"),
+                optimize=True,
+            )
     image = Image.open(BytesIO(vector(art, 16))).quantize(32)
     image.save(out / f"i{i}.png", optimize=True)
     for name, n in [("reader", 21), ("rss", 14)]:

@@ -13,10 +13,10 @@
 {{navitem('dashboard','Обзор','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z')}}
 <small>Контент</small>
 {{navitem('upload','Загрузка','M12 16V3m-6 6 6-6 6 6M3 14v6h18v-6')}}{{navitem('manager','Файлы','M2 5h8l2 3h10v12H2zM2 11h20',storage.n)}}
-<div class="tree">{% for c in cats %}<details {{'open' if fc==c.id}}><summary>{{c.name}} <small>{{c.n}}</small></summary>
+<div class="tree"><a href="/admin?bq=#manager">Библиотека · {{stats.books}}</a>{% for c in cats %}<details {{'open' if fc==c.id}}><summary>{{c.name}} <small>{{c.n}}</small></summary>
 <a href="/admin?fc={{c.id}}#manager">Все файлы</a>
 {% for row in tree if row.cat==c.id %}<a href="/admin?fc={{c.id}}&amp;fx={{row.ext}}#manager">{{row.ext|upper}} · {{row.n}}</a>{% endfor %}</details>{% endfor %}</div>
-{{navitem('categories','Категории','M3 3h8l10 10-8 8L3 11zM7 7h1v1H7z')}}{{navitem('editor','Главная и меню','M4 3h16v18H4zM4 9h16M10 9v12')}}{{navitem('books','Книги','M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21')}}{{navitem('sites','Ссылки','M9 15l6-6M7 11 4 14a4 4 0 0 0 6 6l3-3M11 7l3-3a4 4 0 0 1 6 6l-3 3')}}
+{{navitem('categories','Категории','M3 3h8l10 10-8 8L3 11zM7 7h1v1H7z')}}{{navitem('editor','Главная и меню','M4 3h16v18H4zM4 9h16M10 9v12')}}{{navitem('operators','Логотипы 72×14','M3 4h18v16H3zM3 12h18M12 4v16')}}
 <small>Инструменты</small>
 {{navitem('java','Java · сборки','M3 8h15v6q0 6-6 6H9q-6 0-6-6zM18 10h3v5h-3M7 2v3m5-3v3')}}{{navitem('wall','Студия обоев','M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M15 8h1')}}{{navitem('tone','Студия мелодий','M9 17V6L21 3V15M9 17a3 3 0 1 1-6 0a3 3 0 0 1 6 0M21 15a3 3 0 1 1-6 0a3 3 0 0 1 6 0')}}
 <small>Сайт</small>
@@ -28,7 +28,7 @@
 <div class="dash-head"><h2>Панель управления</h2><a href="#upload">＋ Добавить файлы</a></div>
 <div class="metrics">
 {% for href,name,n in [('manager','Файлы',storage.n),('books','Книги',stats.books),('editor','Публикации',stats.articles),('members','Пользователи',stats.users)] %}
-<a href="#{{href}}">{{name}}<strong>{{n}}</strong></a>{% endfor %}
+<a href="{{'/admin?bq=#manager' if href=='books' else '#'~href}}">{{name}}<strong>{{n}}</strong></a>{% endfor %}
 </div>
 <div class="dash-grid">
 <div><h3>Последние файлы</h3>
@@ -55,8 +55,9 @@
 <form method="post">{{action('theme')}}<label>Тема по умолчанию
 <select name="skin">{% for key,name in skins.items() %}<option value="{{key}}" {{'selected' if key==g.default_skin}}>{{name}}</option>{% endfor %}</select></label>
 <button>Сохранить тему</button></form>
-<small>Личный выбор посетителя имеет приоритет. «Авто» возвращает тему сайта.</small></section>
-<section id="upload"><h2>Добавить файлы</h2>
+<small>Личный выбор посетителя имеет приоритет. «Как на сайте» возвращает тему сайта.</small></section>
+{% include 'admin-operators.html' %}
+<section id="upload"><h2>Добавить файлы</h2><a href="/admin?bq=#manager">Загрузка книг →</a>
 <form enctype="multipart/form-data" method="post" class="stack">{{csrf()}}<input type="hidden" name="op" value="upload"><label>Куда добавить<select name="id"><option value="0">Определить по формату</option>{% for c in cats %}<option value="{{c.id}}">{{c.name}}</option>{% endfor %}</select></label>
 <label>Вид контента<select name="kind"><option value="0">Любой допустимый</option>{% for kind in types %}<option value="{{loop.index}}">{{kind}}</option>{% endfor %}</select></label>
 <label>Показывать весь раздел{{layout()}}</label>{{access()}}
@@ -70,28 +71,28 @@
 <small>Один ролик MP4, MOV, AVI, MKV, WebM или 3GP до 96 МиБ и 6 минут. При конвертации сохраняется только 3GP.</small>
 <small>Один ZIP до 96 МиБ, до 192 МиБ после распаковки, 8 МиБ на файл. Имена в UTF-8 или CP866.</small>
 <label class="drop" id="drop">Перетащите файлы сюда или выберите на устройстве<input required name="files" type="file" multiple><small id="status">Обычные файлы до 8 МиБ каждый, до 32 МиБ за раз</small></label>
-<button>Опубликовать</button></form>
+<button>Опубликовать</button></form><div id="auditions"></div>
 </section>
 {% macro quick(op,i,label) %}<form method="post">{{action(op,i)}}<button class="sub">{{label}}</button></form>{% endmacro %}
 <section class="manage">
-<details id="books" {{'open' if 'bp' in request.args or 'bq' in request.args or request.form.get('op')=='books'}}><summary>Книги · {{stats.books}}</summary>
-<form method="post" enctype="multipart/form-data">{{action('books')}}
-<label>До 50 книг TXT или FB2 либо один ZIP. До 4 МиБ на книгу и 96 МиБ за раз.<input name="books" type="file" accept=".txt,.fb2,.zip" multiple required></label>
-<button>Загрузить книги</button></form>
-<small>TXT в UTF-8, UTF-16 с BOM или Windows-1251. Пример «Пушкин Александр - Метель.txt» или «Пушкин Александр/Метель.txt» в ZIP. Для FB2 берём поля из книги.</small>
-<form method="get" action="/admin#books"><input type="hidden" name="v" value="h"><input type="search" maxlength="50" name="bq" placeholder="Автор или название" value="{{bq}}"><button>Поиск книг</button></form>
-{% if bp %}<a href="{{u('/admin',bq=bq,bp=bp-20)}}#books">← Назад</a>{% endif %}
-{% if books_list|length>20 %}<a href="{{u('/admin',bq=bq,bp=bp+20)}}#books">Дальше →</a>{% endif %}
-{% for b in books_list[:20] %}<div><a href="{{u('/books/'~b.id)}}">Карточка</a><form method="post">{{action('book',b.id)}}<input name="title" value="{{b.title}}" maxlength="70" required><input name="author" value="{{b.author}}" placeholder="Автор" maxlength="60"><button>Сохранить</button></form>{{quick('unbook',b.id,'Удалить книгу')}}</div>{% endfor %}
-</details>
 <details id="channels"><summary>Ленты · {{channels|length}}</summary>
-{% for kind,name,doc,hidden in channels %}<div>{{name}} [{{doc['items']|length}}] · {{doc.updated}}{{' · сбой обновления' if doc.failed}}<form method="post">{{action('toggle')}}<input type="hidden" name="kind" value="{{kind}}"><button>{{'Показать' if hidden else 'Скрыть'}}</button></form></div>{% endfor %}
+{% for kind,name,doc,hidden in channels %}<div>{{name}} [{{doc['items']|length}}] · {{doc.updated}}{{' · сбой обновления' if doc.failed}}<form method="post">{{action('toggle')}}<input type="hidden" name="kind" value="{{kind}}"><button>{{'Показать' if hidden else 'Скрыть'}}</button></form>
+{% if kind in rss %}{% set cfg=rss[kind] %}
+<form method="post" class="stack">{{action('rss')}}<input name="kind" type="hidden" value="{{kind}}">
+<label>Заголовок<input name="name" required maxlength="32" value="{{cfg.name}}"></label>
+<label>RSS 2.0 · HTTPS, ссылки на том же домене<input name="url" type="url" maxlength="400" value="{{cfg.url}}" required></label>
+<label>Количество записей<input name="limit" type="number" min="1" max="15" value="{{cfg.limit}}" required></label>
+<label>Интервал в минутах<input name="minutes" type="number" min="15" max="1440" value="{{cfg.minutes}}" required></label>
+<button>Сохранить RSS</button></form><form method="post">{{action('reset_rss')}}<input type="hidden" name="kind" value="{{kind}}"><button>Вернуть исходную ленту</button></form>
+{% endif %}</div>{% endfor %}
 </details><details id="categories"><summary>Категории загрузок · {{cats|length}}</summary>
 {% for c in [none]+cats %}
 <form method="post">{{action('rename' if c else 'category',c.id if c else 0)}}<input name="name" required maxlength="32" placeholder="Новая категория" value="{{c.name if c else ''}}">{{layout(c.layout if c else 'standard')}}{{access(c)}}<button>{{'Сохранить' if c else 'Добавить'}}</button></form>
 {% if c and not c.n and c.id>8 %}{{quick('drop',c.id,'Удалить')}}{% endif %}{% endfor %}
 </details>
-<details id="manager" {{'open' if 'p' in request.args or fc or fq}}><summary>Файлы · {{count}}</summary>
+<details id="manager" {{'open' if 'p' in request.args or fc or fq or book_mode}}><summary>Менеджер контента</summary>
+<div class="file-tabs"><a href="/admin#manager" {{'aria-current=page' if not book_mode}}>Файлы · {{storage.n}}</a><a href="/admin?bq=#manager" {{'aria-current=page' if book_mode}}>Книги · {{stats.books}}</a></div>
+{% if book_mode %}{% include 'admin-books.html' %}{% else %}
 <form action="/admin#manager"><input type="search" name="fq" maxlength="48" value="{{fq}}" placeholder="Название или версия"><select name="fc"><option value="">Все разделы</option>{% for c in cats %}<option value="{{c.id}}" {{'selected' if c.id==fc}}>{{c.name}} ({{c.n}})</option>{% endfor %}</select><select name="fx"><option value="">Все форматы</option>{% for item in tree|unique(attribute='ext') %}<option value="{{item.ext}}" {{'selected' if fx==item.ext}}>{{item.ext|upper}}</option>{% endfor %}</select><button>Найти</button></form>
 {% if start %}<a href="{{u('/admin',p=start-24,fc=fc,fq=fq,fx=fx)}}#manager">← Назад</a>{% endif %}
 {% if start+24<count %}<a href="{{u('/admin',p=start+24,fc=fc,fq=fq,fx=fx)}}#manager">Дальше →</a>{% endif %}
@@ -99,15 +100,15 @@
 <select name="command"><option value="move">Перенести в</option><option value="private">Только участникам</option><option value="public">Снять ограничение файла</option><option value="unpublish">Удалить с диска</option></select>{{select('cat',fc)}}<button>Применить</button></form>
 {% for f in library %}<article class="file-row">
 <label><input type="checkbox" name="selected" value="{{f.id}}" form="batch"> №{{f.id}}</label>
-{{thumb(f)}}<div><a href="{{u('/f/'~f.id)}}">{{f.title}}</a> · {{f.ext|upper}} {{f.size}} · {{(f.bytes/1024)|round(1)}} КБ<br><small>{{cats|selectattr('id','eq',f.cat)|map(attribute='name')|first}} · ↓{{f.downloads}} {{'· Только участникам' if f.restricted}} {{f.variant}}</small></div>
-{% if f.ext in ['png','jpg','jpeg','gif','mp3','mid','amr','mmf'] %}<a class="adapt" data-id="{{f.id}}" data-name="{{f.title}}" href="#{{'wall' if f.ext in ['png','jpg','jpeg','gif'] else 'tone'}}">Адаптировать</a>{% endif %}
+{{thumb(f)}}<div><a href="{{u('/f/'~f.id)}}">{{f.title}}</a> · {{f.ext|upper}} {{f.size}} · {{(f.bytes/1024)|round(1)}} КБ<br><small>{{cats|selectattr('id','eq',f.cat)|map(attribute='name')|first}} · ↓{{f.downloads}} {{'· Только участникам' if f.restricted}} {{f.variant}}</small>{% if f.ext in ['mp3','mid','amr','mmf','wav'] %}<br><button type="button" data-listen="{{f.id}}">▶ Слушать · 30 с</button>{% endif %}</div>
+{% if f.ext in ['png','jpg','jpeg','gif','mp3','mid','amr','mmf','wav'] %}<a class="adapt" data-id="{{f.id}}" data-name="{{f.title}}" href="#{{'wall' if f.ext in ['png','jpg','jpeg','gif'] else 'tone'}}">Адаптировать</a>{% endif %}
 <details><summary>Изменить</summary><form method="post" enctype="multipart/form-data" class="stack">{{action('edit',f.id)}}
 <label>Название<input name="title" maxlength="70" required value="{{f.title}}"></label>
 <label>Описание<textarea name="body" maxlength="3000">{{f.body}}</textarea></label>{{select('cat',f.cat)}}{{access(f)}}
 {% if f.ext=='jar' %}<label>Жанр<input name="genre" list="genres" maxlength="40" value="{{f.genre}}"></label>
 <label>Экран<input name="size" value="{{f.size}}" placeholder="240x320"></label><label>Версия или модель<input name="variant" maxlength="60" value="{{f.variant}}"></label>
 {{pictures(true)}}{% endif %}<button>Сохранить</button></form>
-{{quick('unpublish',f.id,'Удалить с диска')}}</details></article>{% endfor %}</details>
+{{quick('unpublish',f.id,'Удалить с диска')}}</details></article>{% endfor %}{% endif %}</details>
 {% include 'admin-rooms.html' %}<details id="members"><summary>Пользователи · {{stats.users}}</summary>{% for m in members %}<div>{{m.name}} · №{{m.id}}{% if m.photo %}<img src="/avatar/{{m.id}}/small.jpg" alt="Фото">{{quick('remove_avatar',m.id,'Удалить фото')}}{% endif %}{{quick('block',m.id,'Разблокировать' if m.blocked else 'Заблокировать')}}</div>{% else %}Нет участников{% endfor %}</details>
 <details id="moderation"><summary>Модерация · {{stats.posts}}</summary>{% for p in posts %}<div>{{p.room}} · {{p.name}} — {{p.text}}{{quick('remove',p.id,'Удалить')}}</div>{% else %}Нет сообщений{% endfor %}
 {% if moderation_page %}<a href="{{u('/admin',mp=[0,moderation_page-40]|max)}}#moderation">← Новее</a>{% endif %}
@@ -129,7 +130,4 @@
 <label><input type="checkbox" name="pinned" {{'checked' if a and a.pinned}}> Закрепить на главной вместо предыдущей записи</label>
 {{access(a)}}{{pictures(false)}}<button>{{'Сохранить' if a else 'Опубликовать'}}</button></form>
 {% if a %}{{quick('discard',a.id,'Удалить')}}{% endif %}</details>{% endfor %}</details>
-<details id="sites"><summary>Каталог ссылок · {{stats.links}}</summary>
-<form method="post">{{action('site')}}<input name="section" placeholder="Раздел" required maxlength="24"><input name="label" placeholder="Подпись" required maxlength="48"><input type="url" name="href" required placeholder="https://" maxlength="120"><button>Добавить</button></form>
-{% for a in directory %}<div><a href="{{a.href}}">{{a.section}} · {{a.label}}</a>{{quick('unlink',a.id,'Удалить')}}</div>{% endfor %}</details>
 </section>

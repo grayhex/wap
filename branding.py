@@ -132,7 +132,7 @@ def logos(raw):
         )
     result["hd"] = encode(night, "png")
     for key, image in (("x", src), ("xd", night)):
-        mobile = ImageOps.contain(image, (120, 32), Image.Resampling.LANCZOS)
+        mobile = ImageOps.contain(image, (240, 64), Image.Resampling.LANCZOS)
         # Binary transparency also works in older indexed PNG decoders.
         mobile.putalpha(mobile.getchannel("A").point(lambda x: 255 if x >= 128 else 0))
         result[key] = encode(mobile.quantize(32), "png")

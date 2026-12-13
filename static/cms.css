@@ -115,3 +115,9 @@ html body.admin button:hover {background:#47359b}
 .room-controls label {flex:1;min-width:170px}
 .room-controls label input {display:block;width:100%}
 .room-controls label+label {flex:2}
+#grid {max-width:100%;height:auto;touch-action:none;cursor:crosshair}
+#actual {width:72px;height:14px;outline:1px solid #889aad}
+.admin audio {display:block;width:100%;max-width:320px}
+.admin .file-tabs {display:flex;gap:12px;padding:12px;background:#eff4f7;margin-bottom:12px}
+.admin .file-tabs [aria-current] {font-weight:bold;text-decoration:underline}
+.admin .book-row {padding:10px 0;border-bottom:1px solid #dfe6ed}

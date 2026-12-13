@@ -7,8 +7,10 @@ services:
       - content:/data
       - exchange:/exchange
       - cache:/cache:ro
+      - rss:/rss
     environment:
       FEED_DIR: /cache
+      RSS_CONFIG: /rss/config.json
       GAME_QUEUE: /exchange
       WAP_DOMAIN: ${WAP_DOMAIN:-wap.gprs-club.ru}
       DOMAIN: ${DOMAIN:-gprs-club.ru}
@@ -39,8 +41,10 @@ services:
     command: python feeds.py
     environment:
       FEED_DIR: /cache
+      RSS_CONFIG: /rss/config.json
     volumes:
       - cache:/cache
+      - rss:/rss:ro
     networks: [outbound]
   edge:
     image: caddy:2-alpine
@@ -83,6 +87,7 @@ networks:
     internal: true
 volumes:
   cache:
+  rss:
   exchange:
   gameindex:
   content:

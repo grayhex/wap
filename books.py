@@ -81,7 +81,7 @@ def chunks(body):
 LIMIT = 4 * 1024**2
 
 
-def publish_one(db, name, stream):
+def publish_one(db, name, stream, collection=""):
     raw = stream.read(LIMIT + 1)
     if len(raw) > LIMIT:
         return "Слишком большая книга · " + name
@@ -93,8 +93,8 @@ def publish_one(db, name, stream):
     with db:
         try:
             i = db.execute(
-                "insert into books(title,author,hash) values(?,?,?)",
-                (title, author, hashlib.sha256(body.encode()).hexdigest()),
+                "insert into books(title,author,hash,collection) values(?,?,?,?)",
+                (title, author, hashlib.sha256(body.encode()).hexdigest(), collection),
             ).lastrowid
         except sqlite3.IntegrityError as error:
             if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
@@ -107,7 +107,7 @@ def publish_one(db, name, stream):
     return "Добавлена книга · " + title
 
 
-def publish(db, uploads):
+def publish(db, uploads, collection=""):
     if not 1 <= len(uploads) <= 50:
         return ["Выберите до 50 книг или один ZIP"]
     if sum(f.stream.seek(0, os.SEEK_END) for f in uploads) > 96 * 1024**2:
@@ -115,7 +115,9 @@ def publish(db, uploads):
     for upload in uploads:
         upload.stream.seek(0)
     if not any((f.filename or "").lower().endswith(".zip") for f in uploads):
-        return [publish_one(db, Path(f.filename or "").name, f) for f in uploads]
+        return [
+            publish_one(db, Path(f.filename or "").name, f, collection) for f in uploads
+        ]
     if len(uploads) != 1:
         return ["Загрузите ZIP отдельно"]
     results = []
@@ -143,7 +145,7 @@ def publish(db, uploads):
                     results.append("Пропущено · " + file.filename)
                     continue
                 with archive.open(file) as entry:
-                    results.append(publish_one(db, str(path), entry))
+                    results.append(publish_one(db, str(path), entry, collection))
     except (
         zipfile.BadZipFile,
         NotImplementedError,
