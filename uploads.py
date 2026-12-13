@@ -15,6 +15,7 @@ from pathlib import Path
 
 from werkzeug.exceptions import BadRequest
 
+import cms
 from catalog import MIME, add
 
 MIB = 1024**2
@@ -188,8 +189,8 @@ def _convert(stream, ext, profile):
 def members(stream):
     # Preflight the whole directory before accepting any member.
     with zipfile.ZipFile(stream, metadata_encoding="cp866") as z:
-        if len(z.filelist) > 1000 or sum(m.file_size for m in z.filelist) > 64 * MIB:
-            raise BadRequest("ZIP превышает 1000 записей или 64 МиБ после распаковки")
+        if len(z.filelist) > 1000 or sum(m.file_size for m in z.filelist) > 192 * MIB:
+            raise BadRequest("ZIP превышает 1000 записей или 192 МиБ после распаковки")
         for m in z.filelist:
             name = m.orig_filename.replace("\\", "/")
             kind = stat.S_IFMT(m.external_attr >> 16)
@@ -207,32 +208,104 @@ def members(stream):
                 raise BadRequest("Недопустимый путь, тип или размер записи ZIP")
         if z.testzip() is not None:
             raise BadRequest("Повреждённая запись ZIP")
-        for m in sorted(z.filelist, key=lambda m: m.filename.lower().endswith(".jad")):
+        # Load the applications before their screenshots, descriptions and JADs.
+        for m in sorted(
+            z.filelist,
+            key=lambda m: (
+                not m.filename.lower().endswith(".jar"),
+                m.filename.lower().endswith(".jad"),
+            ),
+        ):
             if not m.is_dir():
                 name = m.filename.replace("\\", "/").split("/")[-1]
                 if name.startswith(".") or name.lower().endswith(".zip"):
                     yield name, b""
                 else:
                     with z.open(m) as entry:
-                        yield name, entry.read(8 * MIB + 1)
+                        yield m.filename.replace("\\", "/"), entry.read(8 * MIB + 1)
 
 
-def import_files(db, files, category, profile):
+def import_files(db, files, category, profile, kind=0, genre="", restricted=0, game=""):
+    if kind not in range(9):
+        raise BadRequest()
+
     results = []
+
+    game_dirs = {}
 
     def publish(name, raw):
         path = Path(name)
         ext = path.suffix.lower()[1:]
+        name = path.name
+        folder = path.parent
+        grouped = kind == 1 and len(path.parts) >= 3
+        if (
+            grouped
+            and folder in game_dirs
+            and ext in ("jpeg", "jpg", "png", "webp", "txt")
+        ):
+            target = game_dirs[folder]
+            if ext == "txt" and path.stem.lower() in ("description", "описание"):
+                try:
+                    body = raw.decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    body = raw.decode("cp1251", errors="replace")
+                db.execute(
+                    "update files set body=? where id=?", (body.strip()[:3000], target)
+                )
+                results.append(name + " — описание")
+                return
+            if (
+                ext != "txt"
+                and db.execute(
+                    "select count(*) from pictures where file=?", (target,)
+                ).fetchone()[0]
+                < 8
+            ):
+                try:
+                    data = cms.photo(raw)
+                except (ValueError, OSError):
+                    results.append(name + " — ошибка изображения")
+                    return
+                db.execute(
+                    "insert into pictures(file,data) values(?,?)", (target, data)
+                )
+                results.append(name + " — скриншот")
+                return
         if ext == "midi":
             ext = "mid"
             name = path.stem + ".mid"
-        dest = category or TYPES.get(ext)
+        dest = category or kind or TYPES.get(ext)
+        if kind and TYPES.get(ext) != (2 if kind == 1 else kind):
+            results.append(name + " — пропущен (другой вид контента)")
+            return
         if not dest or not raw or ext not in MIME or len(raw) > 8 * MIB:
             results.append(name + " — пропущен (формат или размер)")
             return
         try:
             db.execute("savepoint upload")
-            result = add(db, dest, name, raw)
+            title = game or (folder.name if grouped else "")
+            result = add(db, dest, name, raw, title=title if ext == "jar" else "")
+            if result.startswith("Добавлено"):
+                match = (
+                    re.search(r"(\d{2,4})[xх×XХ](\d{2,4})", path.stem)
+                    if ext == "jar"
+                    else None
+                )
+                size = "x".join(match.groups()) if match else ""
+                db.execute(
+                    "update files set restricted=?,genre=?,variant=?,size=coalesce(nullif(?,''),size) where id=last_insert_rowid()",
+                    (
+                        restricted,
+                        genre or (folder.parent.name[:40] if grouped else "Прочее"),
+                        path.stem[:60] if ext == "jar" else "",
+                        size,
+                    ),
+                )
+                if grouped and ext == "jar":
+                    game_dirs.setdefault(
+                        folder, db.execute("select last_insert_rowid()").fetchone()[0]
+                    )
         except (BadRequest, sqlite3.IntegrityError):
             db.execute("rollback to upload")
             result = "Отклонён"
@@ -256,8 +329,8 @@ def import_files(db, files, category, profile):
         try:
             if ext == "zip":
                 f.stream.seek(0, 2)
-                if f.stream.tell() > 32 * MIB:
-                    raise BadRequest("ZIP больше 32 МиБ")
+                if f.stream.tell() > 96 * MIB:
+                    raise BadRequest("ZIP больше 96 МиБ")
                 f.stream.seek(0)
                 # Atomic archive import on corrupt CRC or excessive expansion.
                 db.execute("savepoint batch")

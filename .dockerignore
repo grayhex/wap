@@ -15,3 +15,4 @@
 !reader/
 reader/src/
 reader/build.sh
+!cms.py

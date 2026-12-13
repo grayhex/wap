@@ -9,6 +9,7 @@
 {% endmacro %}
 {% macro links() %}
 {% if note %}<p>{{note}}</p>{% endif %}
+{% if game_page %}<h2>Загрузить · версии</h2>{% endif %}
 {% for label,href in rows %}
 {% if shelf and loop.index==3 %}<h2>Последние поступления</h2>{% endif %}
 <div><a href="{{href}}">{% if request.path=='/books' and not alphabet %}<img class="rowicon" src="/static/reader.png" alt="">{% endif %}{{label}}</a></div>
@@ -19,9 +20,7 @@
 {% if home %}<div class="welcome">ДОБРО ПОЖАЛОВАТЬ</div>{% endif %}
 <a class="brand" href="{{u()}}"><img src="/static/gprs.svg" alt="GPRS club" width="154" height="119"></a>
 <nav><div>
-{% if g.admin %}<a href="{{u('/admin')}}">Управление</a>{% elif g.user %}<a href="{{u('/account')}}">{{g.user.name}}</a> | <a href="{{u('/mail')}}">Письма +{{g.unread}}</a>{% else %}<a href="{{u('/login')}}">Вход</a> | <a href="{{u('/register')}}">Регистрация</a>{% endif %}
-</div><div class="modes">
-<a href="/?v=w">WML</a> <a href="/?v=x&amp;view=1">XHTML</a> <a class="current" href="/?v=h">HTML</a>
+{% if g.user %}<a href="{{u('/account')}}">{{g.user.name}}</a> | <a href="{{u('/mail')}}">Письма +{{g.unread}}</a>{% else %}<a href="{{u('/login')}}">Вход</a> | <a href="{{u('/register')}}">Регистрация</a>{% endif %}
 </div>
 </nav>
 </header>
@@ -30,6 +29,7 @@
 <a class="entry" href="{{href}}"><i aria-hidden="true" class="i{{id}}"></i>{{name}}{% if count!=none %} <small>[{{count}}]</small>{% endif %}</a>
 {% endmacro %}
 {% if home %}
+{% include 'front.html' %}
 <h2><i class="down" aria-hidden="true">↓</i><a href="{{u('/files')}}" title="БЕСПЛАТНЫЕ ЗАГРУЗКИ">ЗАГРУЗКИ [{{total}}]</a></h2>
 <div class="downloads">
 {% for c in cats %}
@@ -44,7 +44,6 @@
 {{entry(7,u('/tools/qr'),'Генератор QR-кодов')}}
 {{entry(5,u('/tools/memo'),'Заметка с ПК')}}
 <h2><i class="i13"></i>Полезная информация</h2>
-{% if latest %}<div class="headline">» <a href="{{u('/read/'~latest.id)}}">{{latest.title}}</a></div>{% endif %}
 {{entry(12,u('/tools/phones'),'Каталог телефонов',phone_count)}}
 {{entry(13,u('/sites'),'Каталог WAP-сайтов',counts.links)}}
 {{entry(6,u('/journal'),'Новости и статьи',counts.articles)}}
@@ -85,13 +84,15 @@
 {% elif admin_panel %}{% include 'admin.html' %}
 {% else %}
 <section class="single {{'reader' if reader}} {{'alphabet' if alphabet}}"><h2>{{title}}</h2>
+{% include 'gallery.html' %}
 {% if file %}{% if file.preview %}<img class="preview {{'operator' if file.size=='72x14'}}" alt="{{file.title}}" src="/preview/{{file.id}}">{% else %}{{thumb(file)}}{% endif %}
 {% if file.ext=='mp3' %}<audio controls src="/d/{{file.id}}.mp3"></audio>{% endif %}
 {% if file.ext=='mp4' %}<video controls src="/d/{{file.id}}.mp4"></video>{% endif %}
 {% endif %}
 {% if generated %}<img class="generated" src="{{generated}}" alt="Результат">{% endif %}
 {% if mono %}<img src="/preview/{{mono}}" alt="WBMP">{% endif %}
-{% if request.path=='/books' and form %}<form class="book-search" action="/books"><input name="v" type="hidden" value="h"><input type="search" name="q" value="{{request.args.q}}" maxlength="32" aria-label="Автор или название" placeholder="Автор или название"><button>Найти</button></form>
+{% if game_cat %}<form action="/files" class="book-search"><input type="hidden" name="c" value="{{game_cat}}"><input name="q" placeholder="Название игры" required><button>Найти</button></form><h2>Жанры</h2>
+{% elif request.path=='/books' and form %}<form class="book-search" action="/books"><input name="v" type="hidden" value="h"><input type="search" name="q" value="{{request.args.q}}" maxlength="32" aria-label="Автор или название" placeholder="Автор или название"><button>Найти</button></form>
 {% elif form %}<form class="stack" action="{{u(form[2])}}" method="post">{{csrf()}}
 {% for key,label in form[1] %}<label>{{label}}<input type="{{'password' if key=='pw' else 'text'}}" name="{{key}}" required maxlength="{{limit or (48 if key=='msg' and request.path=='/forum' else 120 if key=='msg' else 160)}}"></label>{% endfor %}<button>{{form[0]}}</button></form>{% endif %}
 {% if request.path=="/chat" %}<div id="chat-feed">{{links()}}</div>{% else %}{{links()}}{% endif %}
@@ -104,6 +105,7 @@
 {% endif %}
 </main>
 <footer>
+<a class="presence" href="{{u('/online')}}">{{online}}</a>
 <div id="skins">Тема
 {% for key,name in skins.items() %}<a href="{{skin_links[key]}}" {% if g.skin==key %}aria-current="true"{% endif %}>{{name}}</a> · {% endfor %}<a href="{{skin_links.auto}}">Авто</a>
 <br>Шрифт <button data-font="14">14</button> · <button data-font="16">16</button> · <button data-font="18">18</button>

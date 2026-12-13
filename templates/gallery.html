@@ -1,0 +1,4 @@
+{% if graphics and illustration %}<p class="picture"><img width="155" src="{{illustration}}" alt="Иллюстрация" /></p>{% endif %}
+{% if graphics and photos %}<p class="picture"><img src="{{photos[shot]}}" width="{{155 if g.v=='x' else 220}}" alt="Скриншот" />
+{% if photos|length>1 %}<br/><a href="{{u(request.path,shot=(shot-1)%photos|length)}}">« Пред.</a> [{{shot+1}}/{{photos|length}}] <a href="{{u(request.path,shot=(shot+1)%photos|length)}}">След. »</a>{% endif %}</p>{% endif %}
+{% if game_cat %}<p class="quick">{% for label,href in quick_games %}<a href="{{href}}">{{label}}</a>{{' · ' if not loop.last}}{% endfor %}</p>{% endif %}

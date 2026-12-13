@@ -29,13 +29,11 @@ if (drop) {
         /\.zip$/i.test(f.name) ||
         (profile && /\.(mp4|mov|avi|mkv|webm|3gp)$/i.test(f.name)),
     );
-    const singleVideo =
-      special && files.length === 1 && !/\.zip$/i.test(files[0].name);
     const invalid =
       (special && files.length !== 1) ||
       (!special && files.some((f) => f.size > 8388608)) ||
       files.reduce((total, f) => total + f.size, 0) >
-        (singleVideo ? 96 : 32) * 1048576 ||
+        (special ? 96 : 32) * 1048576 ||
       files.length > 50;
     input.setCustomValidity(invalid ? "Проверьте размер и состав пакета" : "");
     document.querySelector("#status").textContent = invalid
@@ -78,4 +76,25 @@ if (feed && !new URLSearchParams(location.search).has("p")) {
       /* The manual refresh link remains available offline. */
     }
   }, 15000);
+}
+const batch = document.querySelector("#batch");
+if (batch) {
+  const selected = () => document.querySelectorAll('input[form="batch"]');
+  document.querySelector("#checkpage").onchange = (event) => {
+    for (const box of selected()) box.checked = event.target.checked;
+  };
+  for (const form of document.querySelectorAll(".manage form")) {
+    form.addEventListener("submit", (event) => {
+      const op = form.elements.op?.value;
+      if (op === "unpublish" || (op === "batch" && batch.elements.command.value === "unpublish")) {
+        if (!confirm("Удалить отмеченные файлы с сервера?")) event.preventDefault();
+      }
+    });
+  }
+  const openPanel = () => {
+    const panel = document.getElementById(location.hash.slice(1));
+    if (panel?.tagName === "DETAILS") panel.open = true;
+  };
+  window.addEventListener("hashchange", openPanel);
+  openPanel();
 }
