@@ -1,12 +1,26 @@
+const drawer=document.querySelector("#toggle-nav");
+const sidebar=document.querySelector("#sidebar");
+function menu(open){
+  sidebar.classList.toggle("expanded",open);
+  drawer.setAttribute("aria-expanded",String(open));
+}
+drawer.onclick=()=>menu(!sidebar.classList.contains("expanded"));
+sidebar.addEventListener("click", event=>{if(event.target.closest("a"))menu(false)});
+document.addEventListener("keydown",event=>{if(event.key==="Escape")menu(false)});
 const panels = [...document.querySelectorAll("main > section[id], .manage > details[id]")];
 const showPanel = () => {
   const target = panels.find(el => "#"+el.id === location.hash) ||
-    document.querySelector(".manage > details[open]") || document.querySelector("#upload");
+    document.querySelector(".manage > details[open]") || document.querySelector(document.querySelector(".report") ? "#upload" : "#dashboard");
   for(const el of panels) {
     el.hidden = el !== target;
     if(el.tagName==="DETAILS") el.open = !el.hidden;
   }
-  for(const a of document.querySelectorAll(".cms-nav a")) a.classList.toggle("active",a.hash==="#"+target.id && !a.closest(".tree"));
+  for(const a of sidebar.querySelectorAll(":scope > a:not(.clubname)")){
+    const active=a.hash==="#"+target.id;
+    a.classList.toggle("active",active);
+    if(active)document.querySelector("#current-panel").textContent=" / "+a.querySelector("span").textContent;
+  }
+  menu(false);
   requestAnimationFrame(()=>window.scrollTo(0,0));
 };
 window.addEventListener("hashchange",showPanel);
@@ -116,3 +130,19 @@ for(const form of document.querySelectorAll(".studio")){
     finally {e.submitter.disabled=false}
   };
 }
+
+// WBMP type 0 with single-byte dimensions. Browsers cannot display it directly.
+async function showMonochrome(canvas){
+  const res=await fetch(canvas.dataset.src);
+  if(!res.ok)return;
+  const bytes=new Uint8Array(await res.arrayBuffer());
+  const [type,header,width,height]=bytes;
+  const stride=Math.ceil(width/8);
+  if(type||header||bytes.length!==4+height*stride)return;
+  canvas.width=width;canvas.height=height;
+  const pen=canvas.getContext("2d");
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+    if(!(bytes[4+y*stride+(x>>3)] & (128>>(x%8))))pen.fillRect(x,y,1,1);
+  }
+}
+showMonochrome(document.querySelector("#mono-logo")).catch(()=>{});

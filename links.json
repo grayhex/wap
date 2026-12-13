@@ -94,5 +94,53 @@
       "gnokii · старые Nokia",
       "https://www.gnokii.org/"
     ]
+  ],
+  "nnproject · Java и S60": [
+    [
+      "nnhub · каталог программ J2ME и Symbian",
+      "https://nnproject.cc/nns"
+    ],
+    [
+      "Translate · переводчик для Java и S60",
+      "https://nnproject.cc/bingt"
+    ],
+    [
+      "GH2ME · GitHub и Gitea на J2ME",
+      "https://nnproject.cc/gh2me"
+    ],
+    [
+      "KEmulator nnmod · эмулятор J2ME для ПК",
+      "https://nnproject.cc/kem"
+    ],
+    [
+      "KeyTest · коды клавиш Java ME",
+      "https://nnproject.cc/j2me/key"
+    ],
+    [
+      "GPSTest · приёмник GPS в Java ME",
+      "https://nnproject.cc/j2me/gps"
+    ],
+    [
+      "PointerTest · проверка сенсора",
+      "https://nnproject.cc/j2me/pointer"
+    ],
+    [
+      "TLS 1.2 · патч для Symbian",
+      "https://nnproject.cc/tls"
+    ],
+    [
+      "Qt TLS 1.2 · патч для приложений Qt",
+      "https://nnproject.cc/qtls"
+    ],
+    [
+      "Свои MIDI-банки · Nokia S60v3.2–Belle",
+      "https://nnproject.cc/customdls"
+    ]
+  ],
+  "WAP-сайты": [
+    [
+      "Wap Armada World · форум и чаты",
+      "https://waw.su/"
+    ]
   ]
 }

@@ -1,27 +1,57 @@
-<div class="bar"><h1>Управление</h1>{{logout()}}</div>
+<div class="bar"><button id="toggle-nav" type="button" aria-controls="sidebar" aria-expanded="false">☰ Меню</button><h1>Управление <span id="current-panel"></span></h1><a href="/">Открыть сайт</a>{{logout()}}</div>
 {% macro action(op,i=0) %}{{csrf()}}<input type="hidden" name="op" value="{{op}}"><input type="hidden" name="id" value="{{i}}">{% endmacro %}
 {% macro select(key,chosen=0) %}<select name="{{key}}" aria-label="Категория">{% for c in cats %}<option value="{{c.id}}" {{'selected' if chosen==c.id}}>{{c.name}}</option>{% endfor %}</select>{% endmacro %}
 {% macro access(obj=none) %}<label><input type="checkbox" name="restricted" {{'checked' if obj and obj.restricted}}> Только участникам</label>{% endmacro %}
 {% macro layout(mode='') %}<select name="layout" aria-label="Представление раздела">{% if not mode %}<option value="">Оставить порядок раздела</option>{% endif %}{% for key,label in [('standard','Файлы и папки'),('flat','Один каталог'),('alpha','По формату и алфавиту'),('games','Игры по жанрам')] %}<option value="{{key}}" {{'selected' if mode==key}}>{{label}}</option>{% endfor %}</select>{% endmacro %}
 {% macro pictures(multi) %}<label>{{'Заменить скриншоты (до 8)' if multi else 'Мини-иллюстрация'}} · до 4 МиБ на картинку<input type="file" name="pictures" accept="image/png,image/jpeg,image/webp,image/gif" {{'multiple' if multi}}></label><label><input type="checkbox" name="clear"> Убрать изображения</label>{% endmacro %}
 <datalist id="genres">{% for name in ['Экшен','Приключения','Аркады','Драки','Гонки','Логика','Настольные','RPG','Симуляторы','Спорт','Стратегии','Прочее'] %}<option value="{{name}}"></option>{% endfor %}</datalist>
-<nav class="cms-nav">
-<a class="clubname" href="/">GPRS club <small>↗</small></a>
+{% macro navitem(key,label,path,counter=none) %}
+<a href="#{{key}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{path}}"/></svg><span>{{label}}</span>{% if counter!=none %}<small>{{counter}}</small>{% endif %}</a>
+{% endmacro %}
+<nav class="cms-nav" id="sidebar">
+<a class="clubname" href="#dashboard"><img alt="GPRS club" src="/static/gprs.svg?r=2"><small>CMS</small></a>
+{{navitem('dashboard','Обзор','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z')}}
 <small>Контент</small>
-<a href="#upload">↑ Загрузка</a><a href="#manager">▤ Файлы <small>{{count}}</small></a>
+{{navitem('upload','Загрузка','M12 16V3m-6 6 6-6 6 6M3 14v6h18v-6')}}{{navitem('manager','Файлы','M2 5h8l2 3h10v12H2zM2 11h20',storage.n)}}
 <div class="tree">{% for c in cats %}<details {{'open' if fc==c.id}}><summary>{{c.name}} <small>{{c.n}}</small></summary>
 <a href="/admin?fc={{c.id}}#manager">Все файлы</a>
 {% for row in tree if row.cat==c.id %}<a href="/admin?fc={{c.id}}&amp;fx={{row.ext}}#manager">{{row.ext|upper}} · {{row.n}}</a>{% endfor %}</details>{% endfor %}</div>
-<a href="#categories">Категории</a><a href="#editor">Главная и меню</a><a href="#books">Книги</a><a href="#sites">Ссылки</a>
+{{navitem('categories','Категории','M3 3h8l10 10-8 8L3 11zM7 7h1v1H7z')}}{{navitem('editor','Главная и меню','M4 3h16v18H4zM4 9h16M10 9v12')}}{{navitem('books','Книги','M12 6Q7 3 2 5V20Q7 18 12 21Q17 18 22 20V5Q17 3 12 6V21')}}{{navitem('sites','Ссылки','M9 15l6-6M7 11 4 14a4 4 0 0 0 6 6l3-3M11 7l3-3a4 4 0 0 1 6 6l-3 3')}}
 <small>Инструменты</small>
-<a href="#java">Java · сборки</a><a href="#wall">Студия обоев</a><a href="#tone">Студия мелодий</a>
+{{navitem('java','Java · сборки','M3 8h15v6q0 6-6 6H9q-6 0-6-6zM18 10h3v5h-3M7 2v3m5-3v3')}}{{navitem('wall','Студия обоев','M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M15 8h1')}}{{navitem('tone','Студия мелодий','M9 17V6L21 3V15M9 17a3 3 0 1 1-6 0a3 3 0 0 1 6 0M21 15a3 3 0 1 1-6 0a3 3 0 0 1 6 0')}}
 <small>Сайт</small>
-<a href="#channels">Ленты</a><a href="#theme-panel">Оформление</a><a href="#members">Пользователи</a><a href="#moderation">Модерация</a>
+{{navitem('channels','Ленты','M4 4Q20 4 20 20M4 11Q13 11 13 20M4 19h1v1H4z')}}{{navitem('theme-panel','Оформление','M12 2a10 10 0 1 0 0 20q4 0 2-4t4-4q6 0 3-6Q18 2 12 2M7 10h1M11 6h1M16 8h1M7 15h1')}}{{navitem('members','Пользователи','M15 8a4 4 0 1 1-8 0a4 4 0 0 1 8 0M3 21a8 7 0 0 1 16 0M18 4q6 4 0 8')}}{{navitem('moderation','Модерация','M12 2L3 6v6q1 7 9 10 8-3 9-10V6zM8 12l3 3 5-6')}}
 </nav>
 {% if results %}<details open><summary>Отчёт · {{results|length}}</summary>
 <div class="report">{% for r in results %}<div>{{r}}</div>{% endfor %}</div></details>{% endif %}
+<section id="dashboard">
+<div class="dash-head"><h2>Панель управления</h2><a href="#upload">＋ Добавить файлы</a></div>
+<div class="metrics">
+{% for href,name,n in [('manager','Файлы',storage.n),('books','Книги',stats.books),('editor','Публикации',stats.articles),('members','Пользователи',stats.users)] %}
+<a href="#{{href}}">{{name}}<strong>{{n}}</strong></a>{% endfor %}
+</div>
+<div class="dash-grid">
+<div><h3>Последние файлы</h3>
+{% for f in latest %}<a class="recent" href="{{u('/f/'~f.id)}}"><b>{{f.ext|upper}}</b><span>{{f.title}}</span><small>{{(f.bytes/1024)|round(1)}} КБ</small></a>{% else %}В каталоге пока нет файлов.{% endfor %}
+<a class="more-files" href="#manager">Все файлы →</a></div>
+<div><h3>Каталог</h3>
+<p>Размер файлов <b>{{(storage.bytes/1048576)|round(2)}} МиБ</b></p><p>Скачиваний <b>{{storage.downloads}}</b></p>
+<p>Заданий Java в очереди <b>{{archive[1]|selectattr('pending')|list|length}}</b></p>
+<h3>Быстрые действия</h3>
+{% for key,label in [('editor','Написать новость'),('java','Подобрать Java-сборки'),('wall','Подготовить обои'),('tone','Сделать мелодию'),('theme-panel','Сменить логотип')] %}<a href="#{{key}}">{{label}} →</a>{% endfor %}
+</div></div></section>
 {% include 'studios.html' %}
 <section id="theme-panel"><h2>Оформление</h2>
+<h3>Логотип клуба</h3>
+<div class="logo-samples"><figure><img src="{{'/brand/h.png' if custom_logo else '/static/gprs.svg'}}" alt="GPRS club"><figcaption>Браузер</figcaption></figure>
+<figure><img src="{{'/brand/x.png' if custom_logo else '/static/club-logo.png'}}" alt="PNG"><figcaption>WAP 2 · PNG</figcaption></figure>
+<figure><canvas id="mono-logo" data-src="{{'/brand/w.wbmp' if custom_logo else '/static/wap.wbmp'}}"></canvas><figcaption>WAP 1 · WBMP</figcaption></figure></div>
+<form method="post" enctype="multipart/form-data">{{action('brand')}}
+<label>Новый логотип <input type="file" name="brand" required accept=".svg,.png,.gif,.jpg,.jpeg,.webp"></label>
+<button>Заменить логотип</button></form>
+<small>До 1 МиБ и 4 Мп. В SVG используйте контуры и фигуры. Для прозрачного фона выберите PNG или SVG. Для GIF берётся первый кадр.</small>
+{% if custom_logo %}<form method="post">{{action('reset_brand')}}<button class="sub">Вернуть исходный логотип</button></form>{% endif %}
+<h3>Цветовая схема</h3>
 <form method="post">{{action('theme')}}<label>Тема по умолчанию
 <select name="skin">{% for key,name in skins.items() %}<option value="{{key}}" {{'selected' if key==g.default_skin}}>{{name}}</option>{% endfor %}</select></label>
 <button>Сохранить тему</button></form>

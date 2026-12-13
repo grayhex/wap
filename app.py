@@ -29,6 +29,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import books
+import branding
 import cms
 import feeds
 import midlet
@@ -116,7 +117,11 @@ def init():
             )
             for section, links in {
                 "WAP-сайты": SITES,
-                **json.loads(Path("links.json").read_text()),
+                **{
+                    k: v
+                    for k, v in json.loads(Path("links.json").read_text()).items()
+                    if k not in ("WAP-сайты", "nnproject · Java и S60")
+                },
             }.items():
                 db.executemany(
                     "insert into links(section,label,href) values(?,?,?)",
@@ -153,6 +158,14 @@ def init():
             db.create_function("compatible", 3, compatible_models)
             db.execute("update files set models=compatible(cat,ext,size)")
             db.execute("pragma user_version=9")
+        if db.execute("pragma user_version").fetchone()[0] < 10:
+            directory = json.loads(Path("links.json").read_text())
+            for group in ("nnproject · Java и S60", "WAP-сайты"):
+                db.executemany(
+                    "insert or ignore into links(section,label,href) values(?,?,?)",
+                    [(group, *row) for row in directory[group]],
+                )
+            db.execute("pragma user_version=10")
 
 
 init()
@@ -258,6 +271,7 @@ def before():
             "picture",
             "picture_cms",
             "news_image",
+            "brand_image",
             "book_download",
         )
     ):
@@ -418,6 +432,7 @@ app.jinja_env.globals.update(
 
 def page(title, rows=(), note="", form=None, **data):
     data["online"] = cms.online(g.db)
+    data["custom_logo"] = bool(one("select 1 from settings where key='logo_h'"))
     if g.v != "w":
         data.setdefault("back", back_link())
         if g.v == "x" and request.endpoint == "detail":
@@ -454,22 +469,38 @@ def page(title, rows=(), note="", form=None, **data):
         if start + 260 < len(note):
             rows = [("Дальше", url(request.path, part=p + 1)), *rows]
         note = note[start : start + 260]
-    if g.v == "x":
+    if g.v == "w" and request.path in ("/community", "/tools", "/sites", "/files"):
+        if request.path == "/community":
+            data["icons"] = ["talk", "talk", "book", "users"]
+        elif request.path == "/tools":
+            data["icons"] = ["logo", "sms", "abc", "qr", "note", "phone", "sms"]
+        elif request.path == "/sites":
+            data["icons"] = ["web"] * len(rows)
+        elif not data.get("catalog"):
+            data["icons"] = ["sections"] * len(rows)
+    if g.v != "w":
         if request.path == "/tools":
-            data["icons"] = [6, 4, 2, 7, 5, 12]
+            data["icons"] = [15, 16, 17, 18, 19, 12, 16]
         elif request.path == "/feeds":
             data["icons"] = [
-                {"weather": 5, "news": 6, "stars": 7, "jokes": 10}[kind]
+                {"weather": 22, "news": 20, "stars": 23, "jokes": 24}[kind]
                 for kind, _, _ in streams()
             ]
-        elif request.path == "/files" and not data.get("catalog"):
-            data["icons"] = [14] + [
-                c["id"] if c["id"] <= 8 else 5
+        elif (
+            g.v == "x"
+            and request.path == "/files"
+            and not data.get("catalog")
+            and not data.get("game_cat")
+        ):
+            data["icons"] = [28] + [
+                c["id"] if c["id"] <= 8 else 28
                 for c in categories()[offset() : offset() + 16]
             ]
+        elif request.path == "/sites":
+            data["icons"] = [13] * len(rows)
         elif request.path == "/community":
-            data["icons"] = [9, 10, 6, 11]
-        elif data.get("catalog"):
+            data["icons"] = [9, 10, 25, 11]
+        elif g.v == "x" and data.get("catalog"):
             data["thumbs"] = {
                 url("/f/" + str(f["id"])): f["id"]
                 for f in data["files"]
@@ -808,18 +839,30 @@ def home():
         "GPRS club",
         links,
         home=True,
-        icons=["get", "new", "find", "tools", "book", "news", "feed", "talk", "web"]
+        icons=[
+            "get",
+            "new",
+            "find",
+            "tools",
+            "book",
+            "news",
+            "feed",
+            "talk",
+            "web",
+            "sections",
+        ]
         if g.v == "w"
         else [],
         counts=counts,
         channels=channels,
         total=total,
         tools_count=len(TOOLS),
+        java=next((c for c in cats if c["id"] == 1), None),
         community=community,
         phone_count=len(MODELS),
         **panel,
         groups=sql(
-            "select min(id) i,section,count(*) n from links where section!='WAP-сайты' group by section order by i limit 4"
+            "select min(id) i,section,count(*) n from links where section!='WAP-сайты' group by section order by i limit 8"
         ).fetchall(),
         cats=cats,
     )
@@ -852,6 +895,23 @@ def workshop(slug):
         abort(404)
     title = TOOLS[slug]
     back = [("Все сервисы", url("/tools"))]
+    if slug == "share":
+        address = "https://" + (os.getenv("DOMAIN") or "gprs-club.ru") + "/"
+        wap = "http://" + (os.getenv("WAP_DOMAIN") or "wap." + address[8:-1]) + "/"
+        code = (
+            "/render/qr."
+            + ("wbmp" if g.v == "w" else "png")
+            + "?"
+            + urlencode({"text": address, "v": g.v})
+        )
+        return page(
+            title,
+            [(address, address), (wap, wap)] + back,
+            "Передайте адрес другу. Для старого телефона используйте HTTP.",
+            generated=code
+            if request.args.get("lite") != "1" and len(address.encode()) <= 64
+            else None,
+        )
     if slug == "phones":
         models = list(MODELS.items())[offset() :]
         limit = 5 if g.v == "w" else len(MODELS)
@@ -1326,6 +1386,21 @@ def read(i):
         illustration=illustration(i),
         back=url("/section/" + str(a["section"])) if a["section"] else url("/journal"),
     )
+
+
+@app.get("/brand/<name>")
+def brand_image(name):
+    version = {
+        "hd.png": "hd",
+        "xd.png": "xd",
+        "h.png": "h",
+        "x.png": "x",
+        "w.wbmp": "w",
+    }.get(name)
+    if not version:
+        abort(404)
+    raw = need("select value from settings where key=?", "logo_" + version)[0]
+    return Response(raw, content_type=MIME["wbmp" if version == "w" else "png"])
 
 
 @app.get("/sites")
@@ -2026,6 +2101,22 @@ def admin():
     if request.method == "POST":
         op = value("op")
         i = request.form.get("id", type=int)
+        if op in ("brand", "reset_brand"):
+            if op == "reset_brand":
+                sql(
+                    "delete from settings where key in ('logo_h','logo_x','logo_w','logo_hd','logo_xd')"
+                )
+            else:
+                file = request.files.get("brand")
+                if not file:
+                    abort(400, "Выберите файл")
+                for version, raw in branding.logos(file.read(1024**2 + 1)).items():
+                    sql(
+                        "insert or replace into settings values(?,?)",
+                        "logo_" + version,
+                        raw,
+                    )
+            return redirect("/admin#theme-panel", 303)
         if op in ("wall", "tone"):
             return studios.process(g.db, op)
         if op == "lookup":
@@ -2181,6 +2272,7 @@ def admin():
             if skin not in SKINS:
                 abort(400)
             sql("insert or replace into settings values('skin',?)", skin)
+            return redirect("/admin#theme-panel", 303)
         elif op == "books":
             results = books.publish(g.db, request.files.getlist("books"))
         elif op == "book":
@@ -2266,6 +2358,12 @@ def admin():
     return page(
         "Управление",
         admin_panel=True,
+        latest=sql(
+            "select id,title,ext,downloads,bytes from files order by id desc limit 6"
+        ).fetchall(),
+        storage=one(
+            "select count(*) n,coalesce(sum(bytes),0) bytes,coalesce(sum(downloads),0) downloads from files"
+        ),
         sizes=studios.SIZES,
         formats=tones.FORMATS,
         targets=variants.SCREENS,

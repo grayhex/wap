@@ -16,6 +16,81 @@ from app import app, connect, init
 
 
 class Portal(unittest.TestCase):
+    def test_brand_upload(self):
+        self.admin()
+        for logo in ("club-logo", "club-night"):
+            with Image.open(f"static/{logo}.png") as im:
+                self.assertEqual(
+                    im.convert("RGBA").getchannel("A").getextrema(), (0, 255)
+                )
+        raw = Path("static/gprs.svg").read_bytes()
+
+        def upload(image):
+            return self.post(
+                "/admin", op="brand", brand=(io.BytesIO(image), "club.svg")
+            )
+
+        self.assertEqual(upload(raw).status_code, 303)
+        guest = app.test_client()
+        for version in ("h", "x"):
+            for theme, suffix in (("dark", "d"), ("red", "")):
+                url = f"/brand/{version}{suffix}.png"
+                self.assertIn(url, guest.get(f"/?v={version}&skin={theme}").text)
+                response = guest.get(url)
+                self.assertEqual(response.mimetype, "image/png")
+                with Image.open(io.BytesIO(response.data)) as img:
+                    self.assertEqual(
+                        img.convert("RGBA").getchannel("A").getextrema(), (0, 255)
+                    )
+                    if version == "x":
+                        self.assertLessEqual(img.width, 120)
+                        self.assertLessEqual(img.height, 32)
+        self.assertIn("/brand/w.wbmp", guest.get("/?v=w").text)
+        with patch.dict(os.environ, DOMAIN="gprs-club.ru"):
+            wbmp = guest.get("/brand/w.wbmp")
+            self.assertEqual(wbmp.mimetype, "image/vnd.wap.wbmp")
+            self.assertLessEqual(len(wbmp.data), 180)
+        for bad in (
+            b"not an image",
+            raw.replace(b"<title>", b"<script/> <title>"),
+            raw.replace(b"<title>", b'<image href="https://example.com"/> <title>'),
+        ):
+            self.assertEqual(upload(bad).status_code, 400)
+        self.assertEqual(guest.get("/brand/w.wbmp").data, wbmp.data)
+        self.assertEqual(upload(Path("seed/fog.jpg").read_bytes()).status_code, 303)
+        self.assertEqual(self.post("/admin", op="reset_brand").status_code, 303)
+        self.assertIn("/static/gprs.svg", guest.get("/").text)
+        self.assertEqual(guest.get("/brand/x.png").status_code, 404)
+
+    def test_mobile_navigation_and_links(self):
+        init()
+        for v in ("h", "x", "w"):
+            home = self.client.get("/?v=" + v)
+            if v != "w":
+                self.assertIn("Найти игру", home.text)
+                self.assertIn("nnproject", home.text)
+            share = self.client.get("/tools/share?v=" + v)
+            self.assertIn("http://wap.gprs-club.ru/", share.text)
+            self.assertIn("/render/qr.", share.text)
+            if v != "h":
+                ET.fromstring(share.data)
+                self.assertNotIn(
+                    "<img", self.client.get("/tools/share?lite=1&v=" + v).text
+                )
+        with connect() as db:
+            group, n = db.execute(
+                "select min(id),count(*) from links where href like 'https://nnproject.cc/%'"
+            ).fetchone()
+        self.assertEqual(n, 10)
+        self.assertIn(
+            "https://nnproject.cc/j2me/key",
+            self.client.get(f"/sites?group={group}").text,
+        )
+        for skin in ("red", "blue", "dark", "gray", "green"):
+            page = self.client.get("/?v=x&view=1&skin=" + skin)
+            self.assertIn("repeat-x", page.text.split(".bar{")[1].split("}")[0])
+            self.assertIn(".logo{background:transparent", page.text)
+
     def test_studios(self):
         import ctypes.util
 
@@ -556,7 +631,10 @@ class Portal(unittest.TestCase):
         self.assertIn("view=1", self.client.get("/files?v=x&view=1").text)
         img = self.client.get("/static/wap.wbmp")
         self.assertEqual(img.mimetype, "image/vnd.wap.wbmp")
-        self.assertEqual(len(img.data), 81)
+        self.assertEqual(img.data[:2], b"\0\0")
+        self.assertLessEqual(img.data[2], 88)
+        self.assertLessEqual(img.data[3], 16)
+        self.assertEqual(len(img.data), 4 + ((img.data[2] + 7) // 8) * img.data[3])
         img.close()
 
     def test_graphics_brand_and_navigation(self):

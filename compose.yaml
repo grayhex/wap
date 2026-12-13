@@ -10,6 +10,7 @@ services:
     environment:
       FEED_DIR: /cache
       GAME_QUEUE: /exchange
+      WAP_DOMAIN: ${WAP_DOMAIN:-wap.gprs-club.ru}
       DOMAIN: ${DOMAIN:-gprs-club.ru}
       SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}
