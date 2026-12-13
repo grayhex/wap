@@ -16,7 +16,8 @@ from pathlib import Path
 from werkzeug.exceptions import BadRequest
 
 import cms
-from catalog import MIME, add
+import variants
+from catalog import MIME, add, compatible_models
 
 MIB = 1024**2
 VIDEO_MEMORY = int(os.getenv("FFMPEG_AS_MB", "1024")) * MIB
@@ -30,7 +31,7 @@ VIDEO = {
     "avi": "avi",
 }
 TYPES = {
-    **dict.fromkeys(("mid", "mp3", "mmf"), 4),
+    **dict.fromkeys(("mid", "mp3", "mmf", "rtttl", "imy", "amr"), 4),
     **dict.fromkeys(("png", "jpg", "jpeg", "wbmp"), 5),
     "thm": 6,
     "gif": 7,
@@ -287,12 +288,7 @@ def import_files(db, files, category, profile, kind=0, genre="", restricted=0, g
             title = game or (folder.name if grouped else "")
             result = add(db, dest, name, raw, title=title if ext == "jar" else "")
             if result.startswith("Добавлено"):
-                match = (
-                    re.search(r"(\d{2,4})[xх×XХ](\d{2,4})", path.stem)
-                    if ext == "jar"
-                    else None
-                )
-                size = "x".join(match.groups()) if match else ""
+                size = variants.inspect_jar(raw, name)[1] if ext == "jar" else ""
                 db.execute(
                     "update files set restricted=?,genre=?,variant=?,size=coalesce(nullif(?,''),size) where id=last_insert_rowid()",
                     (
@@ -302,6 +298,11 @@ def import_files(db, files, category, profile, kind=0, genre="", restricted=0, g
                         size,
                     ),
                 )
+                if size:
+                    db.execute(
+                        "update files set models=? where id=last_insert_rowid()",
+                        (compatible_models(dest, ext, size),),
+                    )
                 if grouped and ext == "jar":
                     game_dirs.setdefault(
                         folder, db.execute("select last_insert_rowid()").fetchone()[0]

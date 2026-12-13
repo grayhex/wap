@@ -16,6 +16,146 @@ from app import app, connect, init
 
 
 class Portal(unittest.TestCase):
+    def test_studios(self):
+        import ctypes.util
+
+        from catalog import inspect
+
+        self.admin()
+        r = self.post(
+            "/admin",
+            op="wall",
+            source_id=12,
+            screens=["96x54", "240x320", "320x240"],
+            format="png",
+            palette=8,
+            dither=1,
+            action="download",
+        )
+        with zipfile.ZipFile(io.BytesIO(r.data)) as z:
+            self.assertEqual(z.read("96x54.wbmp")[:4], bytes([0, 0, 96, 54]))
+            for size in [(240, 320), (320, 240)]:
+                with Image.open(io.BytesIO(z.read(f"{size[0]}x{size[1]}.png"))) as img:
+                    self.assertEqual(img.size, size)
+                    self.assertLessEqual(len(img.getcolors()), 8)
+        self.assertEqual(
+            self.post(
+                "/admin", op="wall", source_id=12, screens="5000x5000", action="save"
+            ).status_code,
+            400,
+        )
+        params = {
+            "op": "tone",
+            "source_id": 10,
+            "track": 0,
+            "speed": 1.2,
+            "poly": 1,
+            "duration": 2,
+        }
+        self.assertTrue(self.post("/admin", **params, action="tracks").json)
+        self.assertTrue(
+            self.post(
+                "/admin", **params, action="preview", format="mid"
+            ).data.startswith(b"RIFF")
+        )
+        for fmt in ("mid", "mp3", "mmf", "amr", "imy", "rtttl"):
+            if fmt == "amr" and not ctypes.util.find_library("opencore-amrnb"):
+                continue
+            r = self.post("/admin", **params, action="download", format=fmt)
+            self.assertEqual(r.status_code, 200, fmt)
+            inspect(r.data, fmt)
+
+    def test_archive_automatic(self):
+        import hashlib
+        import json
+        import sqlite3
+
+        import variants
+
+        self.admin()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(variants, "SPOOL", Path(tmp)),
+        ):
+            folder = Path(tmp) / "11"
+            r = self.post("/admin", op="lookup", jars=11, target="128x160")
+            self.assertEqual(r.status_code, 303)
+            job = json.loads((folder / "request").read_text())
+            data = io.BytesIO(Path("seed/Guess.jar").read_bytes())
+            splash = io.BytesIO()
+            Image.new("RGB", (128, 160)).save(splash, "PNG")
+            with zipfile.ZipFile(data, "a") as jar:
+                jar.writestr("splash.png", splash.getvalue())
+            raw = data.getvalue()
+            sha = hashlib.sha256(raw).hexdigest()
+            db = sqlite3.connect(":memory:")
+            db.execute(
+                "create table builds(id integer,sha256,filename,size,version,titleKey,vendorKey)"
+            )
+            db.execute(
+                "insert into builds values(1,?,'original.jar',?,'1',?,?)",
+                (sha, len(raw), *job["identity"]),
+            )
+
+            def download(cmd, **kwargs):
+                self.assertEqual(cmd[3], sha)
+                Path(cmd[4]).write_bytes(raw)
+
+            with patch.object(variants.subprocess, "run", side_effect=download):
+                variants.run_job(folder, job, db)
+            db.close()
+            match = json.loads((folder / "result").read_text())["results"][0]
+            self.assertEqual(match[3], "128x160")
+            with self.assertRaises(ValueError):
+                variants.verify(raw[:-1], job, match[:5])
+            self.assertIn("Опубликовать", self.client.get("/admin").text)
+            self.assertEqual(
+                self.post("/admin", op="accept", id=11, sha=sha).status_code, 303
+            )
+            with connect() as db:
+                row = db.execute(
+                    "select id,size,title from files where hash=?", (sha,)
+                ).fetchone()
+            self.assertEqual(tuple(row)[1:], ("128x160", "Угадай число"))
+            self.post("/admin", op="dismiss", id=11)
+            self.assertFalse(list(folder.glob("*.jar")))
+            self.post("/admin", op="unpublish", id=row[0])
+
+    def test_hundred_jars(self):
+        self.admin()
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as z:
+            for i in range(100):
+                data = io.BytesIO(Path("seed/Guess.jar").read_bytes())
+                with zipfile.ZipFile(data, "a") as jar:
+                    jar.writestr("build.txt", str(i))
+                z.writestr(f"Тест/Игра {i}/128x160.jar", data.getvalue())
+        for label in ("Добавлено ·", "Дубликат"):
+            archive.seek(0)
+            r = self.post(
+                "/admin",
+                op="upload",
+                id=1,
+                kind=1,
+                files=(io.BytesIO(archive.getvalue()), "100.zip"),
+            )
+            self.assertEqual(r.text.count(label), 100)
+        with connect() as db:
+            ids = [
+                r[0]
+                for r in db.execute(
+                    "select id from files where genre='Тест' and size='128x160'"
+                )
+            ]
+        self.assertEqual(len(ids), 100)
+        for start in range(0, 100, 20):
+            self.post(
+                "/admin",
+                op="batch",
+                command="unpublish",
+                selected=ids[start : start + 20],
+            )
+
     def setUp(self):
         app.testing = True
         self.client = app.test_client()

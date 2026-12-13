@@ -5,13 +5,32 @@ services:
     restart: unless-stopped
     volumes:
       - content:/data
+      - exchange:/exchange
       - cache:/cache:ro
     environment:
       FEED_DIR: /cache
+      GAME_QUEUE: /exchange
       DOMAIN: ${DOMAIN:-gprs-club.ru}
       SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}
     networks: [backend]
+  archive:
+    profiles: [archive]
+    image: gprs-club-local:latest
+    pull_policy: never
+    command: python variants.py
+    environment:
+      GAME_QUEUE: /exchange
+    volumes: [exchange:/exchange, gameindex:/index]
+    networks: [outbound]
+    restart: unless-stopped
+    mem_limit: 192m
+    cpus: 0.5
+    pids_limit: 24
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: local
+      options: {max-size: "2m", max-file: "2"}
   feeds:
     image: gprs-club-local:latest
     pull_policy: never
@@ -63,5 +82,7 @@ networks:
     internal: true
 volumes:
   cache:
+  exchange:
+  gameindex:
   content:
   certs:

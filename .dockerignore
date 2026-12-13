@@ -16,3 +16,9 @@
 reader/src/
 reader/build.sh
 !cms.py
+!studios.py
+!tones.py
+!variants.py
+!archive_tools/
+**/__pycache__
+**/*.pyc

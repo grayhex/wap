@@ -30,6 +30,9 @@ MIME = {
     "mp3": "audio/mpeg",
     "mid": "audio/midi",
     "mmf": "application/vnd.smaf",
+    "amr": "audio/amr",
+    "rtttl": "audio/x-rtttl",
+    "imy": "audio/imelody",
     "png": "image/png",
     "jpg": "image/jpeg",
     "jpeg": "image/jpeg",
@@ -42,13 +45,22 @@ MIME = {
 MIME["3gp"] = "video/3gpp"
 MODELS = {
     "Alcatel OT 715": ("96x90", "wbmp"),
-    "Nokia E72": ("320x240", "jar jad mid mp3 gif png jpg jpeg 3gp mp4 sis sisx py"),
+    "Nokia E72": (
+        "320x240",
+        "jar jad mid amr mp3 gif png jpg jpeg 3gp mp4 sis sisx py",
+    ),
     "Nokia 3310": ("72x14", "otb"),
     "Siemens ME45": ("96x54", "wbmp"),
-    "Sony Ericsson K790": ("240x320", "jar jad mid mp3 thm gif png jpg jpeg 3gp mp4"),
+    "Sony Ericsson K790": (
+        "240x320",
+        "jar jad mid amr imy mp3 thm gif png jpg jpeg 3gp mp4",
+    ),
+    "Nokia 6230": ("128x128", "jar jad mid amr mp3 gif png jpg jpeg 3gp"),
+    "Nokia 5200": ("128x160", "jar jad mid amr mp3 gif png jpg jpeg 3gp"),
+    "Nokia N70": ("176x208", "jar jad mid amr mp3 gif png jpg jpeg 3gp sis"),
     "Nokia 6300": ("240x320", "jar jad mid mp3 gif png jpg jpeg 3gp mp4"),
     "Nokia N73": ("240x320", "jar jad mid mp3 gif png jpg jpeg 3gp mp4 sis sisx py"),
-    "Sony Ericsson K750": ("176x220", "jar jad mid mp3 gif png jpg jpeg 3gp"),
+    "Sony Ericsson K750": ("176x220", "jar jad mid amr imy mp3 gif png jpg jpeg 3gp"),
 }
 SEED = [
     (
@@ -183,6 +195,14 @@ def inspect(raw, ext):
             pos += 8 + chunk
             check(chunk >= 4 and pos <= len(raw))
         info = f"MIDI {kind} · дорожек {count}"
+    elif ext == "rtttl":
+        check(raw.startswith(b"GPRSclub:d=") and len(raw) < 65536)
+    elif ext == "imy":
+        check(
+            raw.startswith(b"BEGIN:IMELODY") and raw.rstrip().endswith(b"END:IMELODY")
+        )
+    elif ext == "amr":
+        check(raw.startswith(b"#!AMR\n") and len(raw) > 6)
     elif ext == "thm":
         with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as t:
             check(
@@ -227,7 +247,7 @@ def compatible_models(cat, ext, size):
         if ext in formats.split()
         and (
             not size
-            or cat != 5
+            or (cat != 5 and ext != "jar")
             or screen == size
             or (ext == "wbmp" and m == "Alcatel OT 715" and size == "96x54")
         )
