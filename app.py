@@ -1,5 +1,6 @@
 import hashlib
 import hmac
+import io
 import json
 import os
 import re
@@ -30,6 +31,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 import books
 import branding
+import chat
 import cms
 import feeds
 import midlet
@@ -166,6 +168,8 @@ def init():
                     [(group, *row) for row in directory[group]],
                 )
             db.execute("pragma user_version=10")
+        if db.execute("pragma user_version").fetchone()[0] < 11:
+            chat.migrate(db)
 
 
 init()
@@ -272,6 +276,7 @@ def before():
             "picture_cms",
             "news_image",
             "brand_image",
+            "avatar",
             "book_download",
         )
     ):
@@ -313,6 +318,7 @@ def before():
         if g.user
         else 0
     )
+    chat.unread()
     g.admin = g.safe and g.v == "h" and session.get("admin") and not g.ticket
     if not g.admin and not g.user:
         cms.restrict(g.db)
@@ -321,7 +327,11 @@ def before():
     )
     if request.method == "POST":
         if request.path != "/admin" or not g.admin:
-            request.max_content_length = 128 * 1024
+            request.max_content_length = (
+                5 * 1024**2
+                if request.endpoint == "profile" and g.user and g.v == "h"
+                else 128 * 1024
+            )
         sql("delete from attempts where at<?", time.time() - 60)
         if (
             one("select count(*) from attempts where ip=?", request.remote_addr)[0]
@@ -425,6 +435,13 @@ app.jinja_env.globals.update(
     u=url,
     asset=lambda path: asset(path),
     models=MODELS,
+    fields={
+        "realname": ("Имя", 32),
+        "city": ("Город", 32),
+        "status": ("Настроение", 48),
+        "interests": ("Увлечения", 64),
+        "bio": ("О себе", 80),
+    },
     mimes=MIME,
     web="https://" + os.environ["DOMAIN"] if os.getenv("DOMAIN") else "",
 )
@@ -541,7 +558,13 @@ def room_count(room):
 def community_menu():
     return [
         ("Форум", url("/forum"), room_count("/forum")),
-        ("Чат", url("/chat"), room_count("/chat")),
+        (
+            "Чат",
+            url("/chat"),
+            one(
+                "select count(*) from posts join users on author=users.id where not blocked and (room='/chat' or room like '/chat/%')"
+            )[0],
+        ),
         ("Гостевая", url("/guest"), room_count("/guest")),
         (
             "Люди",
@@ -672,6 +695,9 @@ def front(channels):
 def back_link():
     # Local parent remains usable when a WAP proxy strips Referer.
     path = request.path
+    if path.startswith("/chat/") and path != "/chat/rooms":
+        parts = path.split("/")
+        return url("/chat/" + parts[2]) if len(parts) > 3 else url("/chat/rooms")
     if path.startswith("/section/"):
         return url("/sections")
     if path.startswith("/feeds/"):
@@ -835,11 +861,17 @@ def home():
     links.append((f"Сайты [{counts['links']}]", url("/sites")))
     if g.v == "w" and panel["sections"]:
         links.append(("Разделы", url("/sections")))
+    if g.ticket and g.v == "w":
+        if request.args.get("rest"):
+            return page("Меню", links[2:7] + links[8:], rest=True)
+        links = links[:2] + [links[7], ("Ещё разделы", url(rest=1))]
     return page(
         "GPRS club",
         links,
         home=True,
-        icons=[
+        icons=["get", "new", "talk", "sections"]
+        if g.ticket and g.v == "w"
+        else [
             "get",
             "new",
             "find",
@@ -1516,37 +1548,154 @@ def pin():
     )
 
 
+def profile_text(key, text):
+    limit = app.jinja_env.globals["fields"][key][1]
+    text = " ".join(text.split())
+    if not text.isprintable() or len(text) > limit:
+        abort(400, "Проверьте длину поля")
+    return text
+
+
 @app.post("/profile")
 def profile():
-    if not g.user or g.v != "h":
+    uid = member()
+    if g.v != "h":
         abort(403)
-    phone = request.form.get("phone", "")
+    phone = request.form.get("phone", g.user["phone"])
     if phone and phone not in MODELS:
         abort(400)
+    values = [
+        profile_text(k, request.form.get(k, g.user[k]))
+        for k in ("realname", "city", "status", "interests", "bio")
+    ]
+    file = request.files.get("photo")
+    if file and file.filename:
+        try:
+            photo = cms.photo(file.read(4 * 1024**2 + 1), 240)
+            with Image.open(io.BytesIO(photo)) as img:
+                thumb = ImageOps.fit(img, (48, 48), Image.Resampling.LANCZOS)
+                out = io.BytesIO()
+                thumb.save(out, "JPEG", quality=75)
+                mono = encode(
+                    ImageOps.autocontrast(thumb.convert("L")).convert("1"), "wbmp"
+                )
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+            abort(400, "Фото до 4 МиБ и 6 Мп. Выберите JPEG, PNG, GIF или WebP.")
+        sql(
+            "insert or replace into avatars values(?,?,?,?)",
+            uid,
+            photo,
+            out.getvalue(),
+            mono,
+        )
+    elif request.form.get("clear_photo"):
+        sql("delete from avatars where uid=?", uid)
     sql(
-        "update users set bio=?, phone=? where id=?",
-        request.form.get("bio", "").strip()[:80],
+        "update users set realname=?,city=?,status=?,interests=?,bio=?,phone=? where id=?",
+        *values,
         phone,
-        g.user["id"],
+        uid,
     )
-    return jump("/user/" + str(g.user["id"]))
+    return jump(f"/user/{uid}")
+
+
+@app.get("/avatar/<int:i>/<variant>")
+def avatar(i, variant):
+    col = {"face.jpg": "photo", "small.jpg": "thumb", "small.wbmp": "mono"}.get(variant)
+    if not col:
+        abort(404)
+    raw = need(
+        f"select {col} from avatars join users on uid=id where uid=? and not blocked", i
+    )[0]
+    return Response(raw, content_type=MIME["wbmp" if col == "mono" else "jpg"])
+
+
+def card(i):
+    return need(
+        """select id,name,phone,realname,city,status,interests,bio,
+    exists(select 1 from avatars where uid=users.id) photo,
+    exists(select 1 from visits where uid=users.id and seen>?) present,
+    (select count(*) from posts where author=users.id) written
+    from users where id=? and not blocked""",
+        time.time() - 300,
+        i,
+    )
+
+
+@app.get("/card/<int:i>")
+def show_card(i):
+    person = card(i)
+    lines = [
+        label + " · " + person[k]
+        for k, (label, _) in app.jinja_env.globals["fields"].items()
+        if person[k]
+    ]
+    if person["phone"]:
+        lines.append(person["phone"])
+    lines.append(f"Записей · {person['written']}")
+    return page(
+        person["name"],
+        [("Гостевая", url(f"/user/{i}"))],
+        "\n".join(lines) if g.v == "w" else "",
+        portrait=person,
+        back=url(f"/user/{i}"),
+    )
+
+
+@app.route("/profile/<field>", methods=["GET", "POST"])
+def edit_field(field):
+    uid = member()
+    fields = app.jinja_env.globals["fields"]
+    if field == "edit":
+        return page(
+            "Моя анкета",
+            [(v[0], url("/profile/" + k)) for k, v in fields.items()]
+            + [("Посмотреть", url(f"/card/{uid}"))],
+            "Фото и модель телефона — через HTTPS.",
+        )
+    if field not in fields:
+        abort(404)
+    label, limit = fields[field]
+    if request.method == "POST":
+        text = profile_text(field, request.form.get("text", ""))
+        sql(f"update users set {field}=? where id=?", "" if text == "-" else text, uid)
+        return jump("/profile/edit")
+    return page(
+        label,
+        [("Анкета", url("/profile/edit"))],
+        (g.user[field] or "Не указано") + " · Для очистки введите -",
+        ("Сохранить", [("text", label)], request.path),
+        limit=limit,
+    )
 
 
 @app.get("/people")
 def people():
+    q = request.args.get("q", "").strip()[:24]
+    n = 3 if g.v == "w" else 6
     people = sql(
-        "select id,name from users where not blocked order by id desc limit 7 offset ?",
+        "select id,name,city from users where not blocked and instr(login,?) order by id desc limit ? offset ?",
+        q.casefold(),
+        n + 1,
         offset(),
     ).fetchall()
     return page(
         f"Люди [{one('select count(*) from users where not blocked')[0]}]",
         more(
-            [(u["name"], url("/user/" + str(u["id"]))) for u in people[:6]],
+            [
+                (
+                    u["name"] + (" · " + u["city"] if u["city"] else ""),
+                    url("/user/" + str(u["id"])),
+                )
+                for u in people[:n]
+            ],
             people,
-            6,
-            {},
+            n,
+            {"q": q},
         ),
-        "" if people else "Пока нет участников",
+        "" if people else "Никого не найдено",
+        form=("Найти", [("q", "Ник")], "/people"),
+        limit=24,
     )
 
 
@@ -1559,23 +1708,24 @@ def community():
 
 @app.route("/guest", methods=["GET", "POST"])
 @app.route("/forum", methods=["GET", "POST"])
-@app.route("/chat", methods=["GET", "POST"])
 @app.route("/topic/<int:i>", methods=["GET", "POST"])
 @app.route("/user/<int:i>", methods=["GET", "POST"])
 def board(i=None):
     room = request.path
     own = False
+    person = None
     intro = ""
-    title = {"/forum": "Форум", "/chat": "Чат", "/guest": "Гостевая клуба"}.get(room)
+    title = {"/forum": "Форум", "/guest": "Гостевая клуба"}.get(room)
     if room.startswith("/topic"):
         title = need(
             "select text from posts join users on users.id=author where not blocked and posts.id=? and room='/forum'",
             i,
         )[0]
     if room.startswith("/user"):
-        person = need("select name,bio,phone from users where id=? and not blocked", i)
+        person = card(i)
         title = person["name"] + " · Гостевая"
-        intro = " · ".join(filter(None, [person["phone"], person["bio"]]))
+        if g.v == "w":
+            intro = person["bio"]
         own = g.user and i == g.user["id"]
     if request.method == "POST":
         if not g.user:
@@ -1628,14 +1778,15 @@ def board(i=None):
     )
     if not form:
         rows.append(("Войти, чтобы писать", url("/login")))
-    if room == "/chat":
-        rows.append(("Обновить", url(room)))
+    if person and g.v == "w":
+        rows.insert(0, ("Анкета", url(f"/card/{i}")))
     return page(
         f"{title} [{room_count(room)}]",
         more(rows, posts, n, {}),
-        intro or ("" if posts else "Пока нет записей"),
+        intro or ("" if posts or person else "Пока нет записей"),
         form,
         own=own,
+        portrait=person,
     )
 
 
@@ -1754,6 +1905,11 @@ def account():
         "Мой кабинет",
         [
             (f"Письма [{total}] +{g.unread}", url("/mail")),
+            (
+                (f"{g.chat['name']} +{g.new_chat}" if g.chat else "Комнаты чата"),
+                url("/chat" if g.chat else "/chat/rooms"),
+            ),
+            ("Моя анкета", url("/profile/edit") if g.v != "h" else url(f"/user/{uid}")),
             (f"Избранное [{n}]", url("/favorites")),
             (
                 f"Моя гостевая [{room_count('/user/' + str(uid))}]",
@@ -1764,6 +1920,7 @@ def account():
         ],
         g.user["name"],
         own=True,
+        portrait=card(uid),
     )
 
 
@@ -2101,6 +2258,13 @@ def admin():
     if request.method == "POST":
         op = value("op")
         i = request.form.get("id", type=int)
+        if op.startswith("chat_"):
+            sql("begin immediate")
+            chat.administer(op[5:], i, value)
+            return redirect("/admin#rooms", 303)
+        if op == "remove_avatar":
+            sql("delete from avatars where uid=?", i)
+            return redirect("/admin#members", 303)
         if op in ("brand", "reset_brand"):
             if op == "reset_brand":
                 sql(
@@ -2332,6 +2496,11 @@ def admin():
             sql("delete from tickets where user=?", i)
         elif op == "remove":
             sql("delete from posts where room='/topic/'||? or id=?", i, i)
+            return redirect(
+                url("/admin", mp=max(0, request.args.get("mp", 0, int)))
+                + "#moderation",
+                303,
+            )
         else:
             abort(400)
         if op in ("book", "unbook"):
@@ -2399,9 +2568,14 @@ def admin():
         directory=sql("select * from links order by section"),
         results=results,
         cats=categories(),
-        members=sql("select id,name,blocked from users order by id desc"),
+        **chat.admin_data(),
+        members=sql(
+            "select id,name,blocked,exists(select 1 from avatars where uid=users.id) photo from users order by id desc"
+        ).fetchall(),
+        moderation_page=max(0, request.args.get("mp", 0, int)),
         posts=sql(
-            "select posts.*,users.name from posts join users on author=users.id order by posts.id desc"
+            "select posts.*,users.name from posts join users on author=users.id order by posts.id desc limit 40 offset ?",
+            max(0, request.args.get("mp", 0, int)),
         ),
         library=sql(
             "select *" + where + " order by id desc limit 24 offset ?", *args, offset()
@@ -2418,6 +2592,8 @@ def admin():
         count=one("select count(*)" + where, *args)[0],
     )
 
+
+chat.register(app, page, url, jump, member, value, more, offset)
 
 if __name__ == "__main__":
     app.run(port=5050)

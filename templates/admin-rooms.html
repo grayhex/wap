@@ -1,0 +1,22 @@
+<details id="rooms"><summary>Комнаты чата · {{rooms|length}}</summary>
+<p>Модератор может удалять сообщения и управлять банами только в своей комнате. Пауза останавливает запись, история остаётся доступной.</p>
+{% for room in [none]+rooms %}
+<article class="room-controls">
+<form method="post">{{action('chat_room',room.id if room else 0)}}
+<label>Название <input required name="name" maxlength="24" value="{{room.name if room else ''}}"></label>
+<label>Тема <input required name="topic" maxlength="64" value="{{room.topic if room else ''}}"></label>
+<button>{{'Сохранить' if room else 'Создать комнату'}}</button></form>
+{% if room %}
+<div><a href="{{u('/chat/'~room.id)}}">Открыть чат →</a>{{quick('chat_close',room.id,'Возобновить' if room.closed else 'Пауза')}}</div>
+{% for m in mods if m.rid==room.id %}<form method="post">{{action('chat_demote',room.id)}}<input type="hidden" name="uid" value="{{m.uid}}">Модератор · {{m.name}} <button class="sub">Снять права</button></form>{% endfor %}
+{% for b in bans if b.rid==room.id %}<form method="post">{{action('chat_unban',room.id)}}<input type="hidden" name="uid" value="{{b.uid}}">Бан · {{b.name}} · {{b.reason}} · {{b.until~' UTC' if b.expiry else 'бессрочно'}} · {{b.issuer}} <button>Снять бан</button></form>{% endfor %}
+{% endif %}</article>{% endfor %}
+<h3>Назначения и баны</h3>
+<form method="post">{{csrf()}}
+<select name="id" aria-label="Комната">{% for r in rooms %}<option value="{{r.id}}">{{r.name}}</option>{% endfor %}</select>
+<select name="uid" required aria-label="Участник"><option value="">Участник</option>{% for u in members if not u.blocked %}<option value="{{u.id}}">{{u.name}} · №{{u.id}}</option>{% endfor %}</select>
+<button name="op" value="chat_promote">Назначить модератором</button>
+<select name="minutes" aria-label="Срок бана">{% for n,label in durations.items() %}<option value="{{n}}">{{label}}</option>{% endfor %}</select>
+<input name="reason" placeholder="Причина бана" maxlength="60"><button name="op" value="chat_ban">Забанить в комнате</button>
+</form>
+</details>

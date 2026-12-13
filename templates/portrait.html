@@ -1,0 +1,9 @@
+{% if portrait %}
+<div class="portrait">
+{% if graphics and portrait.photo %}<a href="/avatar/{{portrait.id}}/face.jpg"><img src="/avatar/{{portrait.id}}/{{'small' if g.v=='x' else 'face'}}.jpg" alt="Фото" /></a>{% endif %}
+<b>{{portrait.name|xmltext}}</b> · №{{portrait.id}}{% if portrait.present %} · онлайн{% endif %}<br/>
+{% for key,definition in fields.items() if portrait[key] %}{{definition[0]}}: {{portrait[key]|xmltext}}<br/>{% endfor %}
+{% if portrait.phone %}Телефон: {{portrait.phone|xmltext}}<br/>{% endif %}
+Записей: {{portrait.written}}
+</div>
+{% endif %}

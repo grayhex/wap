@@ -1,0 +1,14 @@
+<div id="chat-feed" data-live="{{1 if live else 0}}" aria-live="polite">
+<p class="quick"><b>{{note}}</b></p>
+<p class="shortcuts">{% for label,href in rows %}<a href="{{href}}">{{label}}</a>{{' · ' if not loop.last}}{% endfor %}</p>
+<section class="conversation" role="log" aria-label="История чата">
+{% for p in chat_posts %}<article class="utterance">
+{% if p.photo %}<img width="32" height="32" src="/avatar/{{p.author}}/small.jpg" alt="">{% endif %}
+<time title="UTC">{{p.created[8:10]}}.{{p.created[5:7]}} {{p.created[11:16]}}</time>
+<a href="{{u('/user/'~p.author)}}"><b>{{p.name}}</b></a>{% if p.ismod %} <small>мод.</small>{% endif %}
+{% if g.user and g.user.id!=p.author %} · <a href="{{u('/mail/'~p.author)}}">ЛС</a>{% endif %}
+{% if chat_mod %} · <a href="{{u(chat_path~'/post/'~p.id)}}">Модерация</a>{% endif %}
+<br>{{p.text}}</article>
+{% else %}<p>В комнате пока тихо.</p>{% endfor %}
+</section>
+</div>
