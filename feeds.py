@@ -1,5 +1,6 @@
 """Fixed upstreams only. Run outside the HTTP process with a dedicated cache."""
 
+import hashlib
 import html
 import json
 import logging
@@ -13,6 +14,8 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
 from defusedxml.ElementTree import ParseError, fromstring
+
+import cms
 
 log = logging.getLogger(__name__)
 SOURCE_ERRORS = (
@@ -30,7 +33,7 @@ SOURCE_ERRORS = (
 CACHE = Path(os.getenv("FEED_DIR", Path(os.getenv("DATA", "data")) / "feeds"))
 SOURCES = {
     "weather": ("Погода", "Open-Meteo", "https://open-meteo.com/"),
-    "news": ("Новости", "Лента.ру", "https://lenta.ru/rss/news"),
+    "news": ("Новости", "iXBT", "https://www.ixbt.com/export/news/rss.xml"),
     "stars": ("Гороскоп", "Ignio", "https://ignio.com/r/export/utf/xml/daily/com.xml"),
     "jokes": ("Анекдоты 18+", "Anekdot.ru", "https://www.anekdot.ru/rss/export_j.xml"),
 }
@@ -113,8 +116,20 @@ def parse(kind, raw):
         ):
             continue
         description = plain(item.findtext("description"))
-        if kind == "news" and not description:
-            description = title
+        if kind == "news":
+            description = plain(item.findtext("{*}encoded")) or description
+            media = item.find("enclosure")
+            image = media.get("url", "") if media is not None else ""
+            if description and description != title:
+                items.append(
+                    (
+                        title[:140],
+                        description[:800] + ("…" if len(description) > 800 else ""),
+                        link,
+                        image,
+                    )
+                )
+            continue
         if description:
             items.append(
                 (
@@ -167,6 +182,20 @@ def cached(kind):
         return {"items": [], "updated": "ещё нет данных", "failed": False}
 
 
+def thumbnail(url):
+    if not re.fullmatch(r"https://media\.ixbt\.com/[A-Za-z0-9_./-]+", url):
+        return ""
+    key = hashlib.sha256(url.encode()).hexdigest()[:32]
+    path = CACHE / (key + ".jpg")
+    if not path.exists():
+        try:
+            data = cms.photo(fetch(url.replace("/1600x1200/", "/320x240/")), 240)
+            path.write_bytes(data)
+        except SOURCE_ERRORS:
+            return ""
+    return key
+
+
 def update(kind):
     doc = cached(kind)
     try:
@@ -184,6 +213,16 @@ def update(kind):
                 raise ValueError("Нет свежей погоды")
         else:
             items = parse(kind, fetch(SOURCES[kind][2]))
+        if kind == "news":
+            items = [(t, b, l, thumbnail(pic)) for t, b, l, pic in items]
+            keep = {pic + ".jpg" for _, _, _, pic in items}
+            for old in CACHE.glob("*.jpg"):
+                if (
+                    re.fullmatch("[a-f0-9]{32}.jpg", old.name)
+                    and old.name not in keep
+                    and old.stat().st_mtime < time.time() - 3600
+                ):
+                    old.unlink(missing_ok=True)
         if not items:
             raise ValueError("Нет записей")
         doc = {

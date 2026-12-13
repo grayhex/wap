@@ -693,10 +693,168 @@ class Portal(unittest.TestCase):
         self.assertNotIn("skin=", c.get("/?v=w").text)
         self.assertEqual(self.post("/admin", op="theme", skin="bad").status_code, 400)
 
+    def test_cms_game_zip_and_access(self):
+        self.admin()
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as z:
+            for size in ("128x160", "240x320"):
+                data = io.BytesIO(Path("seed/Guess.jar").read_bytes())
+                with zipfile.ZipFile(data, "a") as jar:
+                    jar.writestr("screen.txt", size)
+                z.writestr(f"Аркады/Цифры/{size}.jar", data.getvalue())
+            z.writestr("Аркады/Цифры/description.txt", "Угадай число")
+            for i in range(2):
+                z.writestr(f"Аркады/Цифры/{i}.png", Path("seed/dusk.png").read_bytes())
+        archive.seek(0)
+        r = self.post("/admin", op="upload", id=1, kind=1, files=(archive, "games.zip"))
+        self.assertEqual(r.text.count("Добавлено ·"), 2)
+        guest = app.test_client()
+        with connect() as db:
+            ids = [
+                r[0]
+                for r in db.execute(
+                    "select id from files where title='Цифры' order by id"
+                )
+            ]
+            photo = db.execute(
+                "select id from pictures where file=?", (ids[0],)
+            ).fetchone()[0]
+        i = ids[0]
+        self.assertEqual(len(ids), 2)
+        for v in "hx":
+            self.assertIn("Аркады [1]", guest.get("/files?c=1&v=" + v).text)
+            self.assertIn("Цифры [2]", guest.get("/files?c=1&genre=Аркады&v=" + v).text)
+            card = guest.get(f"/f/{i}?v={v}&shot=1")
+            for label in ["128x160", "240x320", "Угадай число", "[2/2]", f"/d/{i}.jad"]:
+                self.assertIn(label, card.text)
+            if v == "x":
+                ET.fromstring(card.data)
+                self.assertIn("Назад", card.text)
+        self.assertEqual(guest.get(f"/image/{photo}").status_code, 200)
+        self.post("/admin", op="batch", command="private", selected=ids)
+        for path in [
+            f"/f/{i}",
+            f"/d/{i}.jar",
+            f"/d/{i}.jad",
+            f"/image/{photo}",
+            f"/preview/{i}",
+            f"/pic/{i}.wbmp",
+        ]:
+            self.assertEqual(guest.get(path).status_code, 404)
+        self.assertIn("Ничего не найдено", guest.get("/files?q=Цифры").text)
+        admin = self.client
+        self.client = guest
+        self.register()
+        self.assertEqual(guest.get(f"/f/{i}").status_code, 200)
+        jad = guest.get(f"/d/{i}.jad").text
+        path = re.search(r"MIDlet-Jar-URL: (.+)\r", jad)[1]
+        self.assertIn("?grant=", path)
+        anon = app.test_client()
+        jar = anon.get("/d/" + path)
+        self.assertEqual(jar.status_code, 200)
+        jar.close()
+        self.assertEqual(
+            anon.get(
+                "/d/" + path.replace(str(i) + ".jar", str(ids[1]) + ".jar")
+            ).status_code,
+            404,
+        )
+        self.client = admin
+        self.post("/admin", op="batch", command="move", selected=ids, cat=2)
+        self.assertIn("Цифры", guest.get("/files?c=2").text)
+        self.post("/admin", op="batch", command="unpublish", selected=ids)
+        self.assertEqual(guest.get(f"/image/{photo}").status_code, 404)
+
+    def test_cms_home_and_menu(self):
+        self.admin()
+        self.post("/admin", op="menu", name="Обновления")
+        with connect() as db:
+            section = db.execute("select max(id) from menu").fetchone()[0]
+        self.post(
+            "/admin",
+            op="article",
+            tag="Клуб",
+            title="Важное объявление",
+            body="Привет!\r\nОбновление",
+            section=section,
+            pinned=1,
+            pictures=(io.BytesIO(Path("seed/dusk.png").read_bytes()), "cover.png"),
+        )
+        guest = app.test_client()
+        with connect() as db:
+            i = db.execute("select id from articles where pinned").fetchone()[0]
+        for v in "hx":
+            home = guest.get("/?v=" + v)
+            self.assertIn("Важное объявление", home.text)
+            self.assertIn("Обновления [1]", home.text)
+            self.assertIn("Онлайн", home.text)
+            self.assertNotIn("/admin", home.text)
+            pic = re.search("/image/[0-9]+", home.text)[0]
+            self.assertEqual(guest.get(pic).status_code, 200)
+            if v == "x":
+                ET.fromstring(home.data)
+        self.post("/admin", op="menu", id=section, name="Обновления", restricted=1)
+        self.assertNotIn("Важное объявление", guest.get("/").text)
+        for url in (f"/section/{section}", f"/read/{i}", pic):
+            self.assertEqual(guest.get(url).status_code, 404)
+        self.post("/admin", op="discard", id=i)
+        self.post("/admin", op="dropmenu", id=section)
+
+    def test_cms_wap_navigation(self):
+        home = self.client.get("/?v=x")
+        for name in [
+            "Java-игры",
+            "Мелодии",
+            "Сервисы",
+            "Библиотека",
+            "Ленты",
+            "Общение",
+            "Софт у авторов",
+        ]:
+            self.assertIn(name, home.text)
+        files = ET.fromstring(self.client.get("/files?c=5&v=x&ext=png").data)
+        file = next(
+            a.attrib["href"]
+            for a in files.findall(".//{*}a")
+            if a.attrib["href"].startswith("/f/")
+        )
+        card = ET.fromstring(self.client.get(file).data)
+        back = next(
+            a.attrib["href"]
+            for a in card.findall(".//{*}a")
+            if "Назад" in (a.text or "")
+        )
+        self.assertIn("ext=png", back)
+        self.assertIn("c=5", back)
+
+    def test_cms_alpha_and_weather(self):
+        import feeds
+
+        self.admin()
+        self.post("/admin", op="category", name="Приколы", layout="alpha", restricted=1)
+        with connect() as db:
+            i = db.execute("select id from categories where name='Приколы'").fetchone()[
+                0
+            ]
+        self.assertEqual(app.test_client().get(f"/files?c={i}").status_code, 404)
+        self.assertIn("/folders", self.client.get(f"/files?c={i}").location)
+        self.post("/admin", op="drop", id=i)
+        self.post("/admin", op="city", city="Владивосток")
+        doc = {
+            "items": [["Владивосток", "00:00 · +8 °C, ясно, ветер 2 м/с", ""]],
+            "failed": False,
+        }
+        with patch.object(
+            feeds,
+            "cached",
+            side_effect=lambda k: doc if k == "weather" else {"items": []},
+        ):
+            self.assertIn("Владивосток +8 °C, ясно", self.client.get("/?v=x").text)
+
     def test_feeds_offline_and_moderation(self):
         import feeds
 
-        raw = b"<rss><channel><item><title>A &amp; B</title><link>https://lenta.ru/news/test</link><description><![CDATA[<em>Hello</em> $text]]></description></item><item><title>bad</title><link>https://lenta.ru.example/</link></item></channel></rss>"
+        raw = b"<rss><channel><item><title>A &amp; B</title><link>https://www.ixbt.com/news/test</link><description><![CDATA[<em>Hello</em> $text]]></description></item><item><title>bad</title><link>https://www.ixbt.com.example/</link></item></channel></rss>"
         with (
             tempfile.TemporaryDirectory() as temp,
             patch.object(feeds, "CACHE", Path(temp)),

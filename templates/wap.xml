@@ -2,19 +2,20 @@
 <!DOCTYPE wml PUBLIC "-//WAPFORUM//DTD WML 1.1//EN" "http://www.wapforum.org/DTD/wml_1.1.xml">
 <wml><head><meta http-equiv="Cache-Control" content="no-cache"/></head>
 <card id="a" title="GPRS club"><p>
-{% if mono and graphics %}<img src="/d/{{mono}}.wbmp" alt="WBMP"/>{% elif home %}{% if graphics %}<img src="/static/wap.wbmp" alt="GPRS club"/>{% else %}GPRS club{% endif %}<br/>Меню:{% else %}<b>{{title|xmltext}}</b>{% endif %}<br/>
-{% if file and file.preview and graphics %}<img src="/pic/{{file.id}}.wbmp{% if g.ot715 %}?ot=715{% endif %}" alt="Фото"/><br/>{% endif %}
+{% if mono and graphics %}<img src="{{asset('/d/'~mono~'.wbmp')}}" alt="WBMP"/>{% elif home %}{% if graphics %}<img src="/static/wap.wbmp" alt="GPRS club"/>{% else %}GPRS club{% endif %}<br/>{% if weather %}{{weather[:30]|xmltext}}<br/>{% endif %}{% if pinned %}<a href="{{u('/read/'~pinned.id)}}">{{pinned.title[:26]|xmltext}}</a><br/>{% endif %}Меню:{% else %}<b>{{title|xmltext}}</b>{% endif %}<br/>
+{% if file and file.preview and graphics %}<img src="{{asset('/pic/'~file.id~'.wbmp'~('?ot=715' if g.ot715 else ''))}}" alt="Фото"/><br/>{% endif %}
 {% if note %}{{note|xmltext}}<br/>{% endif %}
 {% if generated %}<img src="{{generated}}" alt="Готово"/><br/>{% endif %}
 
 {% if form %}
 {% for key,label in form[1] %}{{label}}<input name="{{key}}" size="8" maxlength="{{limit or (120 if key=='msg' else 32)}}" emptyok="true"/><br/>{% endfor %}
 <anchor>{{form[0]}}<go href="{{u(form[2])}}" method="{{'get' if form[2] in ('/files','/books') else 'post'}}">
-<postfield name="v" value="w"/>{% if not graphics %}<postfield name="lite" value="1"/>{% endif %}{% if g.ticket %}<postfield name="s" value="{{g.ticket}}"/><postfield name="csrf" value="{{g.ticket}}"/>{% endif %}
+{% if game_cat %}<postfield name="c" value="{{game_cat}}"/>{% endif %}<postfield name="v" value="w"/>{% if not graphics %}<postfield name="lite" value="1"/>{% endif %}{% if g.ticket %}<postfield name="s" value="{{g.ticket}}"/><postfield name="csrf" value="{{g.ticket}}"/>{% endif %}
 {% for key,label in form[1] %}<postfield name="{{key}}" value="$({{key}})"/>{% endfor %}
 </go></anchor><br/>{% endif %}
 {% for label,href in rows %}{% if graphics and icons and loop.index<=icons|length %}<img src="/static/{{icons[loop.index0]}}.wbmp" alt=""/> {% elif home %}- {% endif %}<a href="{{href}}">{{label|xmltext}}</a><br/>{% endfor %}
 {% if not home %}<a href="{{u()}}">Домой</a>{% else %}
 {% if g.user %}<a href="{{u('/account')}}">Кабинет +{{g.unread}}</a> <anchor>Выход<go href="{{u('/logout')}}" method="post"><postfield name="csrf" value="{{g.csrf}}"/></go></anchor>{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}
 <br/><a href="{{u(lite=1 if graphics else 0)}}">{{"Без картинок" if graphics else "С картинками"}}</a><br/><a href="/?v=x">XHTML</a> <a href="/?v=h">HTML</a>{% endif %}
+{% if home %}<br/><a href="{{u('/online')}}">{{online}}</a>{% endif %}
 </p></card></wml>

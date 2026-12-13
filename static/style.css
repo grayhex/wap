@@ -616,3 +616,36 @@ html.gray {
 .book-search input {
   min-width: 0;
 }
+.quick, .picture, main > .line {
+  background: var(--strip);
+  padding: 5px;
+  margin: 0;
+}
+.headline img { float: left; margin: 0 9px 3px 0; }
+.headline { display: flow-root; margin: 0; border-bottom: 1px solid var(--line); }
+.presence,.presence:visited {
+  display: block;
+  margin: -8px -7px 6px;
+  padding: 5px;
+  background: var(--deep);
+  color: white;
+}
+.cms-nav { justify-content: center; gap: 16px; }
+.admin .file-row {
+  display: grid;
+  grid-template-columns: 6em 5em 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--rule);
+}
+.admin .file-row div { display: block; border: 0; padding: 0; }
+.admin .file-row details { grid-column: 1 / -1; padding: 0; border: 0; }
+.admin .file-row img { max-width: 100%; }
+.admin .manage .stack { display: grid; grid-template-columns: minmax(0,1fr); }
+.admin input[type=checkbox] { width: auto; }
+.admin .manage form { padding: 6px 0; }
+.admin .manage details { scroll-margin-top: 8px; }
+.admin .manage summary { color: var(--link); }
+.admin #batch { background: var(--strip); padding: 10px; }
+.admin :is(input,select,textarea) { max-width: 100%; }

@@ -72,8 +72,8 @@ docker compose exec app python -c "from app import connect; print(connect().exec
 
 | Лента | Данные |
 |---|---|
-| [Open-Meteo](https://open-meteo.com/) | Температура, ветер и осадки по местному времени для пяти городов. Города и координаты задаются в feeds.py. Данные [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
-| [Лента.ру](https://lenta.ru/rss/news) | Заголовок, короткое описание и адрес материала |
+| [Open-Meteo](https://open-meteo.com/) | Температура, ветер и осадки по местному времени для пяти городов. Город для главной выбирается в админке, список и координаты задаются в feeds.py. Данные [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
+| [iXBT](https://www.ixbt.com/export/news/rss.xml) | До 15 технологических новостей, отрывки до 800 знаков, локальные миниатюры при наличии и ссылка на оригинал |
 | [Ignio](https://ignio.com/r/export/utf/xml/daily/com.xml) | Гороскоп на дату из XML по 12 знакам |
 | [Anekdot.ru](https://www.anekdot.ru/rss/export_j.xml) | Подборка 18+ без ручной проверки каждой записи |
 

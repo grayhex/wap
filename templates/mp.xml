@@ -23,20 +23,23 @@ div{line-height:17px}span{color:#{{muted}}}img{border:0;vertical-align:middle}in
 <body>
 {% if home %}{% include 'mp-home.xml' %}
 {% else %}<p class="bar">{{title|xmltext}}</p>
-{% if graphics and file and file.preview %}<p class="picture"><img {% if file.ext!='wbmp' %}width="144" {% endif %}src="/preview/{{file.id}}" alt="Фото"/></p>{% endif %}
+{% include 'gallery.html' %}
+{% if graphics and file and file.preview %}<p class="picture"><img {% if file.ext!='wbmp' %}width="144" {% endif %}src="{{asset('/preview/'~file.id)}}" alt="Фото"/></p>{% endif %}
 {% if generated %}<p><img src="{{generated}}" alt="Готово"/></p>{% endif %}
-{% if mono %}<p><img src="/d/{{mono}}.wbmp" alt="WBMP"/></p>{% endif %}
+{% if mono %}<p><img src="{{asset('/d/'~mono~'.wbmp')}}" alt="WBMP"/></p>{% endif %}
 {% if note %}<p>{{note|xmltext}}</p>{% endif %}
 {% if form %}<form action="{{u(form[2])}}" method="{{'get' if form[2] in ('/files','/books') else 'post'}}"><p>
-<input type="hidden" name="v" value="x"/>{% if request.args.skin in skins %}<input type="hidden" name="skin" value="{{g.skin}}"/>{% endif %}{% if not graphics %}<input type="hidden" name="lite" value="1"/>{% endif %}{% if request.args.view=='1' %}<input type="hidden" name="view" value="1"/>{% endif %}
+{% if game_cat %}<input type="hidden" name="c" value="{{game_cat}}"/>{% endif %}<input type="hidden" name="v" value="x"/>{% if request.args.skin in skins %}<input type="hidden" name="skin" value="{{g.skin}}"/>{% endif %}{% if not graphics %}<input type="hidden" name="lite" value="1"/>{% endif %}{% if request.args.view=='1' %}<input type="hidden" name="view" value="1"/>{% endif %}
 {% if g.ticket %}<input type="hidden" name="s" value="{{g.ticket}}"/><input type="hidden" name="csrf" value="{{g.ticket}}"/>{% endif %}
 {% for k,l in form[1] %}{{l}}<br/><input name="{{k}}" type="text" size="11" maxlength="{{limit or 120}}"/>{% if form[2]!='/books' %}<br/>{% endif %}{% endfor %}
 <input type="submit" value="{{form[0]}}"/></p></form>{% endif %}
+{% if game_page %}<p class="sub">Загрузить · версии</p>{% endif %}
 {% for label,href in rows %}
 {% if shelf and loop.index==3 %}<p class="sub">Новые книги</p>{% endif %}
-<div class="line">{% if graphics and request.path=='/books' and not alphabet %}<img src="/static/reader.png" alt=""/> {% elif graphics and icons and loop.index<=icons|length %}<img src="/static/i{{icons[loop.index0]}}.png" alt=""/> {% elif graphics and thumbs and href in thumbs %}<img src="/preview/{{thumbs[href]}}" width="32" alt=""/> {% else %}· {% endif %}<a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{{label|xmltext}}</a></div>
+<div class="line">{% if graphics and request.path=='/books' and not alphabet %}<img src="/static/reader.png" alt=""/> {% elif graphics and icons and loop.index<=icons|length %}<img src="/static/i{{icons[loop.index0]}}.png" alt=""/> {% elif graphics and thumbs and href in thumbs %}<img src="{{asset('/preview/'~thumbs[href])}}" width="32" alt=""/> {% else %}· {% endif %}<a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{{label|xmltext}}</a></div>
 {% endfor %}
 {% endif %}
-<p class="sub">{% if not home %}<a accesskey="0" href="{{u()}}">Главная</a> · {% endif %}{% if g.user %}<a href="{{u('/account')}}">Кабинет +{{g.unread}}</a>{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}</p>
+<p class="sub">{% if not home %}<a href="{{back}}">« Назад</a> · <a accesskey="0" href="{{u()}}">Главная</a> · {% endif %}{% if g.user %}<a href="{{u('/account')}}">Кабинет +{{g.unread}}</a>{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}</p>
 {% if g.user %}<form action="{{u('/logout')}}" method="post"><p><input type="hidden" name="csrf" value="{{g.csrf}}"/><input type="submit" value="Выход"/></p></form>{% endif %}
+<p class="quick"><a href="{{u('/online')}}">{{online}}</a></p>
 <p class="quick"><a href="{{u(lite=1 if graphics else 0)}}">{{"Без картинок" if graphics else "С картинками"}}</a> · <a href="/?v=w">WML</a> · <a href="/?v=h">HTML</a></p><p class="quick">Тема · {% for key,name in skins.items() %}<a href="{{skin_links[key]}}">{% if key==g.skin %}<b>{{name}}</b>{% else %}{{name}}{% endif %}</a> · {% endfor %}<a href="{{skin_links.auto}}">Авто</a></p></body></html>
