@@ -5,10 +5,12 @@
   <p><a href="docs/vds.md">VDS с Nginx</a> · <a href="docs/deploy.md">Автономный VPS</a> · <a href="docs/phones.md">Настройка телефонов</a> · <a href="docs/import.md">Загрузка контента</a></p>
 </div>
 
-| Siemens ME45 · WML | Sony Ericsson K790 · XHTML-MP | Современный браузер |
+| Siemens ME45 · WML | Sony Ericsson K790 · XHTML-MP | HTML по кнопке |
 | :---: | :---: | :---: |
 | <img src="docs/gprs-club/me45.png" width="240" alt="Монохромное меню с иконками"><br><br><img src="docs/gprs-club/me45-picture.png" width="240" alt="Генератор логотипов оператора"> | <img src="docs/gprs-club/k790-home.png" width="240" alt="Главная WAP 2.0 в вишнёвой теме"> | <img src="docs/gprs-club/modern.png" width="240" alt="Каталог загрузок в HTML"> |
 | `/?v=w` | `/?v=x` | `/?v=h` |
+
+По умолчанию открывается WAP 2.0. Для старых браузеров с поддержкой только WML движок выбирает WAP 1.x. Переключатель версий находится внизу страницы.
 
 WML показан по реальной разметке и WBMP в области 96×54. XHTML-MP снят в браузере при ширине 240 пикселей. [Ещё экраны и проверка на телефонах](docs/phones.md)
 
@@ -19,11 +21,15 @@ WML показан по реальной разметке и WBMP в облас�
 - **Чтение** — [библиотека TXT и FB2](docs/import.md#книги) с закладками и сборкой книг в JAR, журнал, новости, погода, гороскопы и анекдоты.
 - **Мастерская** — [400 логотипов оператора](docs/import.md#логотипы-оператора), счётчик SMS, транслит, QR-коды и заметки между устройствами.
 
-[Список приложений](docs/gprs-club/k790-list.png) · [Карточка игры](docs/gprs-club/k790-card.png) · [Логотипы](docs/gprs-club/k790-logos.png) · [Тёмная тема](docs/gprs-club/night.png) · [Ночной режим K790](docs/gprs-club/k790-night.png)
+[Энциклопедия телефонов](docs/gprs-club/k790-phones.png) · [Список приложений](docs/gprs-club/k790-list.png) · [Карточка игры](docs/gprs-club/k790-card.png) · [Логотипы](docs/gprs-club/k790-logos.png) · [Тёмная тема](docs/gprs-club/night.png) · [Ночной режим K790](docs/gprs-club/k790-night.png)
 
 ## Управление контентом
 
 [Обзор CMS](docs/gprs-club/overview.png) · [Редактор 72×14](docs/gprs-club/operators.png) · [Смена логотипа](docs/studios.md#логотип-клуба)
+
+| Выбор типа загрузки | Импорт Java-игр |
+| :---: | :---: |
+| ![Типы контента](docs/gprs-club/upload.png) | ![Параметры архива игр](docs/gprs-club/upload-games.png) |
 
 | Каталоги и файлы | Студия обоев |
 | :---: | :---: |

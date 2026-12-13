@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE html PUBLIC "-//WAPFORUM//DTD XHTML Mobile 1.0//EN" "http://www.wapforum.org/DTD/xhtml-mobile10.dtd">
-<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="ru"><head><title>{{title|xmltext}}</title>{% if request.args.view=="1" and graphics %}<link rel="icon" href="/static/i12.png"/>{% endif %}
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="ru"><head><meta name="viewport" content="width=device-width, initial-scale=1"/><title>{{title|xmltext}}</title>{% if g.view and graphics %}<link rel="icon" href="/static/i12.png"/>{% endif %}
 {% set text,link,bar,tint,line,muted,bg={
 'red':('5b3733','7c152d','a32132','ffefe7','eccec1','89695a','ffffff'),
 'blue':('12354d','093c86','135086','e3f4ff','afd7ea','4c647b','ffffff'),
@@ -33,7 +33,7 @@ div{line-height:1.35}.logo img{max-width:100%;height:auto}.foot{text-align:cente
 {% if chat_path %}<p class="quick"><a href="{{u('/chat/rooms')}}">Комнаты</a> · <a href="{{u(chat_path)}}">Обновить</a></p>
 {% for p in chat_posts %}<div class="line">{% if p.photo and graphics %}<img src="/avatar/{{p.author}}/small.jpg" width="22" height="22" alt=""/> {% endif %}<span>{{p.created[11:16]}}</span> <a href="{{u('/user/'~p.author)}}"><b>{{p.name|xmltext}}</b></a>{{'*' if p.ismod}}: {{p.text|xmltext}}{% if chat_mod %} <a href="{{u(chat_path~'/post/'~p.id)}}">[мод.]</a>{% endif %}</div>{% else %}<p>В комнате пока тихо.</p>{% endfor %}{% endif %}
 {% if form %}<form action="{{u(form[2])}}" method="{{'get' if form[2] in ('/files','/books','/people') else 'post'}}"><p>
-{% if game_cat %}<input type="hidden" name="c" value="{{game_cat}}"/>{% endif %}<input type="hidden" name="v" value="x"/>{% if request.args.skin in skins %}<input type="hidden" name="skin" value="{{g.skin}}"/>{% endif %}{% if not graphics %}<input type="hidden" name="lite" value="1"/>{% endif %}{% if request.args.view=='1' %}<input type="hidden" name="view" value="1"/>{% endif %}
+{% if game_cat %}<input type="hidden" name="c" value="{{game_cat}}"/>{% endif %}<input type="hidden" name="v" value="x"/>{% if request.args.skin in skins %}<input type="hidden" name="skin" value="{{g.skin}}"/>{% endif %}{% if not graphics %}<input type="hidden" name="lite" value="1"/>{% endif %}{% if g.view %}<input type="hidden" name="view" value="1"/>{% endif %}
 {% if g.ticket %}<input type="hidden" name="s" value="{{g.ticket}}"/><input type="hidden" name="csrf" value="{{g.ticket}}"/>{% endif %}
 {% for k,l in form[1] %}{{l}}<br/><input name="{{k}}" type="text" size="11" maxlength="{{limit or 120}}"/>{% if form[2]!='/books' %}<br/>{% endif %}{% endfor %}
 <input type="submit" value="{{form[0]}}"/></p></form>{% endif %}

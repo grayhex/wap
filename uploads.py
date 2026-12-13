@@ -17,7 +17,7 @@ from werkzeug.exceptions import BadRequest
 
 import cms
 import variants
-from catalog import MIME, add, compatible_models
+from catalog import MIME, add
 
 MIB = 1024**2
 VIDEO_MEMORY = int(os.getenv("FFMPEG_AS_MB", "1024")) * MIB
@@ -233,16 +233,22 @@ def import_files(db, files, category, profile, kind=0, genre="", restricted=0, g
     results = []
 
     game_dirs = {}
+    sidecars = set()
 
     def publish(name, raw):
         path = Path(name)
         ext = path.suffix.lower()[1:]
         name = path.name
         folder = path.parent
-        grouped = kind == 1 and len(path.parts) >= 3
+        grouped = (
+            kind == 1
+            and len(path.parts) >= 3
+            and bool(re.match(r"^\d{2,4}\s*[xх×]\s*\d{2,4}", path.stem, re.IGNORECASE))
+        )
+        bundle = kind in (1, 2) and len(path.parts) >= 2
         if (
-            grouped
-            and folder in game_dirs
+            bundle
+            and game_dirs.get(folder)
             and ext in ("jpeg", "jpg", "png", "webp", "txt")
         ):
             target = game_dirs[folder]
@@ -268,6 +274,9 @@ def import_files(db, files, category, profile, kind=0, genre="", restricted=0, g
                 except (ValueError, OSError):
                     results.append(name + " — ошибка изображения")
                     return
+                if target not in sidecars:
+                    db.execute("delete from pictures where file=?", (target,))
+                    sidecars.add(target)
                 db.execute(
                     "insert into pictures(file,data) values(?,?)", (target, data)
                 )
@@ -276,6 +285,9 @@ def import_files(db, files, category, profile, kind=0, genre="", restricted=0, g
         if ext == "midi":
             ext = "mid"
             name = path.stem + ".mid"
+        if ext in ("jar", "jad") and not (kind or category):
+            results.append(name + " — выберите «Java-игры» или «Приложения»")
+            return
         dest = category or kind or TYPES.get(ext)
         if kind and TYPES.get(ext) != (2 if kind == 1 else kind):
             results.append(name + " — пропущен (другой вид контента)")
@@ -288,25 +300,24 @@ def import_files(db, files, category, profile, kind=0, genre="", restricted=0, g
             title = game or (folder.name if grouped else "")
             result = add(db, dest, name, raw, title=title if ext == "jar" else "")
             if result.startswith("Добавлено"):
-                size = variants.inspect_jar(raw, name)[1] if ext == "jar" else ""
+                i = db.execute("select last_insert_rowid()").fetchone()[0]
                 db.execute(
-                    "update files set restricted=?,genre=?,variant=?,size=coalesce(nullif(?,''),size) where id=last_insert_rowid()",
+                    "update files set restricted=?,genre=?,variant=? where id=?",
                     (
                         restricted,
                         genre or (folder.parent.name[:40] if grouped else "Прочее"),
                         path.stem[:60] if ext == "jar" else "",
-                        size,
+                        i,
                     ),
                 )
-                if size:
-                    db.execute(
-                        "update files set models=? where id=last_insert_rowid()",
-                        (compatible_models(dest, ext, size),),
-                    )
-                if grouped and ext == "jar":
-                    game_dirs.setdefault(
-                        folder, db.execute("select last_insert_rowid()").fetchone()[0]
-                    )
+                if ext == "jar":
+                    result += " · " + variants.enrich(db, i, raw, name)
+                    if bundle:
+                        if folder not in game_dirs:
+                            game_dirs[folder] = i
+                        elif not grouped:
+                            # No safe way to attach a shared README to unrelated applications.
+                            game_dirs[folder] = None
         except (BadRequest, sqlite3.IntegrityError):
             db.execute("rollback to upload")
             result = "Отклонён"

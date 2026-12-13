@@ -218,8 +218,8 @@ showMonochrome(document.querySelector("#mono-logo")).catch(()=>{});
       list.append(button);
     }
   }
-  source.addEventListener("change",populate);
-  document.querySelector("#drop").addEventListener("drop",populate);
+  if(list) source.addEventListener("change",populate);
+  if(list) document.querySelector("#drop").addEventListener("drop",populate);
   document.addEventListener("click",async e=>{
     const button=e.target.closest("[data-listen]");
     if(!button)return;
@@ -244,4 +244,42 @@ showMonochrome(document.querySelector("#mono-logo")).catch(()=>{});
     finally{button.disabled=false}
   });
   window.addEventListener("hashchange",stop);
+}
+
+for(const drop of document.querySelectorAll(".book-import .drop")){
+  drop.ondragover=e=>e.preventDefault();
+  drop.ondrop=e=>{
+    e.preventDefault();
+    drop.querySelector("input").files=e.dataTransfer.files;
+  };
+}
+const commands=document.querySelector("#batch [name=command]");
+if(commands){
+  const form=commands.form, all=form.elements.all_filtered;
+  function updateBatch(){
+    const rename=commands.value==="replace";
+    document.querySelector("#destination").hidden=commands.value!=="move";
+    document.querySelector("#replacements").hidden=!rename;
+    form.elements.find.required=rename;
+    if(all){
+      all.disabled=!["move","replace"].includes(commands.value);
+      if(all.disabled)all.checked=false;
+      document.querySelector("#scope").hidden=all.disabled;
+      for(const field of document.querySelectorAll('#checkpage,[form="batch"]'))field.disabled=all.checked;
+    }
+  }
+  commands.onchange=updateBatch;
+  if(all)all.onchange=updateBatch;
+  updateBatch();
+  form.addEventListener("submit",event=>{
+    const checked=document.querySelectorAll('[form="batch"]:checked').length;
+    const target=all?.checked?all.parentNode.textContent.trim():"Выбрано файлов — "+checked;
+    if(!all?.checked&&!checked){event.preventDefault();return alert("Отметьте файлы");}
+    if(commands.value==="replace"||all?.checked){
+      const what=commands.value==="replace"?
+        'Заменить «'+form.elements.find.value+'» на «'+form.elements.replacement.value+'»':
+        'Перенести в «'+form.elements.cat.selectedOptions[0].textContent+'»';
+      if(!confirm(target+"\n"+what+"?"))event.preventDefault();
+    }
+  });
 }

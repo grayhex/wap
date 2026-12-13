@@ -11,6 +11,7 @@ import sys
 import time
 import unicodedata
 import zipfile
+import zlib
 from pathlib import Path
 
 from PIL import Image
@@ -105,7 +106,14 @@ def inspect_jar(raw, name):
                             size = f"{im.width}x{im.height}"
                             if size in SCREENS:
                                 sizes.add(size)
-                    except (OSError, Image.DecompressionBombError):
+                    except (
+                        OSError,
+                        Image.DecompressionBombError,
+                        zipfile.BadZipFile,
+                        RuntimeError,
+                        EOFError,
+                        zlib.error,
+                    ):
                         pass
             if len(sizes) == 1:
                 screen = sizes.pop()
@@ -114,6 +122,142 @@ def inspect_jar(raw, name):
 
 def identity(fields):
     return key(fields["midlet-name"]), key(fields["midlet-vendor"])
+
+
+def index_ready():
+    return (CACHE / "archive.db").is_file()
+
+
+def clean(text, n):
+    return " ".join(text.split())[:n] if isinstance(text, str) else ""
+
+
+def load_rejar(db, file):
+    """Import the manifest dictionary produced by reJARchiver index.py."""
+    if not file:
+        raise BadRequest("Выберите JSON")
+    raw = file.read(8 * 1024**2 + 1)
+    if len(raw) > 8 * 1024**2:
+        raise BadRequest("Индекс больше 8 МиБ. Разделите его по коллекциям.")
+    try:
+        index_data = json.loads(raw)
+    except (ValueError, RecursionError) as exc:
+        raise BadRequest("Неверный JSON") from exc
+    if not isinstance(index_data, dict) or not 1 <= len(index_data) <= 20000:
+        raise BadRequest("Ожидается индекс reJARchiver до 20 000 записей")
+    for crc, row in index_data.items():
+        if not re.fullmatch("[0-9A-Fa-f]{8}", crc) or not isinstance(row, dict):
+            raise BadRequest("Ожидаются ключи CRC32")
+        paths = row.get("paths")
+        if not isinstance(paths, list):
+            raise BadRequest("Отсутствуют пути JAR")
+        fields = {
+            k.lower(): clean(v, 3000) for k, v in row.items() if isinstance(v, str)
+        }
+        title = key(fields.get("midlet-name", ""))
+        vendor = key(fields.get("midlet-vendor", ""))
+        version = fields.get("midlet-version", "")
+        if not title or not vendor or not version:
+            continue
+        screens = {hint(fields, clean(p, 512)) for p in paths[:50]} - {""}
+        db.execute(
+            "insert or replace into rejar values(?,?,?,?,?,?,?)",
+            (
+                crc.upper(),
+                title,
+                vendor,
+                version,
+                screens.pop() if len(screens) == 1 else "",
+                fields.get("midlet-genre", "")[:40],
+                fields.get("midlet-description", ""),
+            ),
+        )
+
+
+def enrich(db, i, raw, name):
+    """Fill missing fields only. Never fetch a URL supplied by a JAR or a JSON file."""
+    import cms
+
+    f = db.execute("select * from files where id=?", (i,)).fetchone()
+    fields, size = inspect_jar(raw, name)
+    screen = f["size"] or size
+    description = f["body"] or clean(fields.get("midlet-description"), 3000)
+    genre = (
+        f["genre"]
+        if f["genre"] != "Прочее"
+        else clean(fields.get("midlet-genre") or fields.get("game-genre"), 40)
+    )
+    sources = ["JAR"]
+    crc = f"{zlib.crc32(raw):08X}"
+    match = db.execute(
+        "select screen,genre,description from rejar where crc=? and title=? and vendor=? and version=?",
+        (crc, *identity(fields), fields["midlet-version"]),
+    ).fetchone()
+    if match:
+        screen = screen or match[0]
+        genre = genre or match[1]
+        description = description or match[2]
+        sources.append("reJARchiver")
+    if index_ready():
+        try:
+            from contextlib import closing
+
+            with closing(
+                sqlite3.connect(
+                    (CACHE / "archive.db").resolve().as_uri() + "?mode=ro&immutable=1",
+                    uri=True,
+                )
+            ) as index_db:
+                exact = index_db.execute(
+                    "select filename,titleKey,vendorKey from builds where sha256=?",
+                    (f["hash"],),
+                ).fetchone()
+                if exact:
+                    screen = screen or hint({}, exact[0])
+                    total = index_db.execute(
+                        "select count(*) from builds where titleKey=? and vendorKey=?",
+                        exact[1:],
+                    ).fetchone()[0]
+                    sources.append(f"MGO · SHA-256 · сборок {total}")
+        except sqlite3.Error:
+            sources.append("индекс MGO недоступен")
+    db.execute(
+        "update files set size=?,models=?,genre=?,body=? where id=?",
+        (
+            screen,
+            compatible_models(f["cat"], "jar", screen),
+            genre or "Прочее",
+            description,
+            i,
+        ),
+    )
+    if not db.execute("select 1 from pictures where file=?", (i,)).fetchone():
+        with zipfile.ZipFile(io.BytesIO(raw)) as jar:
+            shots = [
+                entry
+                for entry in jar.infolist()
+                if entry.file_size <= 512000
+                and re.search(
+                    r"(?:^|/)(?:screenshots?/[^/]+|(?:screenshot|screen|shot)[-_ ]?\d*)\.(?:png|jpe?g|gif|webp)$",
+                    entry.filename,
+                    re.IGNORECASE,
+                )
+            ]
+            for entry in shots[:4]:
+                try:
+                    photo = cms.photo(jar.read(entry))
+                except (
+                    ValueError,
+                    OSError,
+                    zipfile.BadZipFile,
+                    RuntimeError,
+                    EOFError,
+                    zlib.error,
+                ):
+                    continue
+                db.execute("insert into pictures(file,data) values(?,?)", (i, photo))
+                sources.append("скриншот")
+    return " · ".join(sources + [screen] if screen else sources)
 
 
 def candidates(db, job):

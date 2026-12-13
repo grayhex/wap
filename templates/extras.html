@@ -10,7 +10,7 @@
 {% if software %}
 <div class="software">
 {% if graphics and not photos %}<p class="picture"><img src="{{asset('/preview/'~software.id) if software.preview else ('/static/game48.png' if software.cat==1 else '/static/app48.png')}}" width="48" height="48" alt=""/></p>{% endif %}
-{% if vendor %}<p>{% if graphics %}<img src="/static/i11.png" alt=""/> {% endif %}{{vendor|xmltext}}</p>{% endif %}
+{% if vendor %}<p>{% if graphics %}<img src="/static/i11.png" alt=""/> {% endif %}Разработчик — {{vendor|xmltext}}</p>{% endif %}
 {% if software.genre and software.genre!='Прочее' %}<p>{{software.genre|xmltext}}</p>{% endif %}
 {% if description %}<p>{{description|xmltext}}</p>{% endif %}
 <p class="sub">Загрузить · версии</p>

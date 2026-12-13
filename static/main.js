@@ -23,7 +23,7 @@ if (drop) {
   const input = drop.querySelector("input");
   input.onchange = () => {
     const files = Array.from(input.files);
-    const profile = document.querySelector("#profile").value;
+    const profile = document.querySelector("#profile")?.value;
     const special = files.some(
       (f) =>
         /\.zip$/i.test(f.name) ||
@@ -40,9 +40,9 @@ if (drop) {
       ? "Проверьте лимиты. ZIP или ролик для 3GP загружаются отдельно."
       : files.map((f) => f.name).join(" · ");
   };
-  document.querySelector("#profile").onchange = input.onchange;
+  document.querySelector("#profile")?.addEventListener("change",input.onchange);
   input.form.onsubmit = () => {
-    const button = input.form.querySelector("button");
+    const button = input.form.querySelector("button[type=submit]");
     button.disabled = true;
     button.textContent = "Обработка…";
   };

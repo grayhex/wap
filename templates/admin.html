@@ -57,22 +57,7 @@
 <button>Сохранить тему</button></form>
 <small>Личный выбор посетителя имеет приоритет. «Как на сайте» возвращает тему сайта.</small></section>
 {% include 'admin-operators.html' %}
-<section id="upload"><h2>Добавить файлы</h2><a href="/admin?bq=#manager">Загрузка книг →</a>
-<form enctype="multipart/form-data" method="post" class="stack">{{csrf()}}<input type="hidden" name="op" value="upload"><label>Куда добавить<select name="id"><option value="0">Определить по формату</option>{% for c in cats %}<option value="{{c.id}}">{{c.name}}</option>{% endfor %}</select></label>
-<label>Вид контента<select name="kind"><option value="0">Любой допустимый</option>{% for kind in types %}<option value="{{loop.index}}">{{kind}}</option>{% endfor %}</select></label>
-<label>Показывать весь раздел{{layout()}}</label>{{access()}}
-<details><summary>Java · жанр и версии</summary><input name="genre" list="genres" maxlength="40" placeholder="Жанр"><input name="game" maxlength="70" placeholder="Общее название одной игры"><small>Для подборки оставьте название пустым. Версии объединяются по жанру, издателю и названию MIDlet. Экран проверяем по манифесту, имени, модели и заставке. Для ZIP выберите вид «Java-игры» и положите JAR, description.txt и скриншоты в папки Жанр/Название/.</small><label><input type="checkbox" name="autofind"> Найти и загрузить в очередь версии 128×128, 128×160, 176×208 и 176×220 через MGO</label></details>
-<label>Видео при загрузке<select name="profile" id="profile">
-<option value="">Оставить как есть</option>
-<option value="small">3GP · 128×96 · H.263 · 10 кадров/с</option>
-<option value="qcif">3GP · 176×144 · H.263 · 12 кадров/с</option>
-<option value="qvga">3GP · 320×240 · MPEG-4 · 15 кадров/с</option>
-</select></label>
-<small>Один ролик MP4, MOV, AVI, MKV, WebM или 3GP до 96 МиБ и 6 минут. При конвертации сохраняется только 3GP.</small>
-<small>Один ZIP до 96 МиБ, до 192 МиБ после распаковки, 8 МиБ на файл. Имена в UTF-8 или CP866.</small>
-<label class="drop" id="drop">Перетащите файлы сюда или выберите на устройстве<input required name="files" type="file" multiple><small id="status">Обычные файлы до 8 МиБ каждый, до 32 МиБ за раз</small></label>
-<button>Опубликовать</button></form><div id="auditions"></div>
-</section>
+{% include 'admin-upload.html' %}
 {% macro quick(op,i,label) %}<form method="post">{{action(op,i)}}<button class="sub">{{label}}</button></form>{% endmacro %}
 <section class="manage">
 <details id="channels"><summary>Ленты · {{channels|length}}</summary>
@@ -97,17 +82,21 @@
 {% if start %}<a href="{{u('/admin',p=start-24,fc=fc,fq=fq,fx=fx)}}#manager">← Назад</a>{% endif %}
 {% if start+24<count %}<a href="{{u('/admin',p=start+24,fc=fc,fq=fq,fx=fx)}}#manager">Дальше →</a>{% endif %}
 <form method="post" id="batch">{{action('batch')}}<label><input type="checkbox" id="checkpage"> Вся страница</label>
-<select name="command"><option value="move">Перенести в</option><option value="private">Только участникам</option><option value="public">Снять ограничение файла</option><option value="unpublish">Удалить с диска</option></select>{{select('cat',fc)}}<button>Применить</button></form>
+{% if fc or fq or fx %}<label id="scope"><input type="checkbox" name="all_filtered" value="1"> Все по фильтру ({{count}})</label>{% endif %}
+<select name="command" aria-label="Действие"><option value="move">Перенести в</option><option value="replace">Заменить в названиях</option><option value="private">Только участникам</option><option value="public">Снять ограничение файла</option><option value="unpublish">Удалить с диска</option></select>
+<label id="destination">{{select('cat',fc)}}</label>
+<span id="replacements"><input name="find" placeholder="Например, SEfan.RU" maxlength="70"><input name="replacement" placeholder="Пусто — удалить" maxlength="70"></span>
+<button>Применить</button></form>
 {% for f in library %}<article class="file-row">
 <label><input type="checkbox" name="selected" value="{{f.id}}" form="batch"> №{{f.id}}</label>
 {{thumb(f)}}<div><a href="{{u('/f/'~f.id)}}">{{f.title}}</a> · {{f.ext|upper}} {{f.size}} · {{(f.bytes/1024)|round(1)}} КБ<br><small>{{cats|selectattr('id','eq',f.cat)|map(attribute='name')|first}} · ↓{{f.downloads}} {{'· Только участникам' if f.restricted}} {{f.variant}}</small>{% if f.ext in ['mp3','mid','amr','mmf','wav'] %}<br><button type="button" data-listen="{{f.id}}">▶ Слушать · 30 с</button>{% endif %}</div>
 {% if f.ext in ['png','jpg','jpeg','gif','mp3','mid','amr','mmf','wav'] %}<a class="adapt" data-id="{{f.id}}" data-name="{{f.title}}" href="#{{'wall' if f.ext in ['png','jpg','jpeg','gif'] else 'tone'}}">Адаптировать</a>{% endif %}
 <details><summary>Изменить</summary><form method="post" enctype="multipart/form-data" class="stack">{{action('edit',f.id)}}
 <label>Название<input name="title" maxlength="70" required value="{{f.title}}"></label>
-<label>Описание<textarea name="body" maxlength="3000">{{f.body}}</textarea></label>{{select('cat',f.cat)}}{{access(f)}}
+<label>Описание<textarea name="body" maxlength="3000">{{f.body}}</textarea></label><label>Перенести в раздел{{select('cat',f.cat)}}</label>{{access(f)}}
 {% if f.ext=='jar' %}<label>Жанр<input name="genre" list="genres" maxlength="40" value="{{f.genre}}"></label>
 <label>Экран<input name="size" value="{{f.size}}" placeholder="240x320"></label><label>Версия или модель<input name="variant" maxlength="60" value="{{f.variant}}"></label>
-{{pictures(true)}}{% endif %}<button>Сохранить</button></form>
+<div class="attached">{% for pic in attached if pic.file==f.id %}<a href="/image/{{pic.id}}" target="_blank"><img loading="lazy" src="/image/{{pic.id}}" alt="Скриншот"></a>{% endfor %}</div>{{pictures(true)}}{% endif %}<button>Сохранить</button></form>
 {{quick('unpublish',f.id,'Удалить с диска')}}</details></article>{% endfor %}{% endif %}</details>
 {% include 'admin-rooms.html' %}<details id="members"><summary>Пользователи · {{stats.users}}</summary>{% for m in members %}<div>{{m.name}} · №{{m.id}}{% if m.photo %}<img src="/avatar/{{m.id}}/small.jpg" alt="Фото">{{quick('remove_avatar',m.id,'Удалить фото')}}{% endif %}{{quick('block',m.id,'Разблокировать' if m.blocked else 'Заблокировать')}}</div>{% else %}Нет участников{% endfor %}</details>
 <details id="moderation"><summary>Модерация · {{stats.posts}}</summary>{% for p in posts %}<div>{{p.room}} · {{p.name}} — {{p.text}}{{quick('remove',p.id,'Удалить')}}</div>{% else %}Нет сообщений{% endfor %}

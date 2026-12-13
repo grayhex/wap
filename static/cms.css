@@ -121,3 +121,19 @@ html body.admin button:hover {background:#47359b}
 .admin .file-tabs {display:flex;gap:12px;padding:12px;background:#eff4f7;margin-bottom:12px}
 .admin .file-tabs [aria-current] {font-weight:bold;text-decoration:underline}
 .admin .book-row {padding:10px 0;border-bottom:1px solid #dfe6ed}
+.admin .upload-choices {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.admin .upload-choices a {display:grid;grid-template-columns:32px 1fr;gap:4px 12px;align-items:center;padding:18px;border:1px solid #dfe4ec;border-radius:6px;color:#24374a;text-decoration:none}
+.admin .upload-choices a:hover,.admin .upload-choices a:focus {border-color:#6454b7;background:#f7f6ff}
+.admin .upload-choices img {width:24px;grid-row:span 2;margin:auto}
+.admin .upload-choices small,.admin .upload-tip {color:#57687c}
+.admin #publish,.admin .book-import {display:grid;gap:14px;max-width:760px;margin:12px 0}
+.admin #publish label,.admin .book-import label {margin:0}
+.admin #publish p {margin:0;color:#43556a}
+.admin #publish select,.admin #publish input:not([type=checkbox]) {display:block;width:100%;margin:5px 0 0}
+.admin .upload-fields {display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.admin .publication,.admin #batch,.admin .attached {display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.admin .publication {justify-content:space-between}
+.admin .attached img {max-height:92px}
+.admin .drop {display:grid;gap:10px;padding:24px}
+@media(max-width:1050px){.admin .upload-choices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.admin .upload-choices,.admin .upload-fields{grid-template-columns:1fr}.admin .upload-choices a{padding:10px}}

@@ -104,3 +104,24 @@ python3 tests/vds_http.py
 ## Автодеплой
 
 См. [настройку GitHub Actions](autodeploy.md): после зелёного Portal для main VDS собирает проверенный коммит с резервной копией и healthchecks.
+
+## HTTPS на wap.gprs-club.ru
+
+Nginx выбирает сервер по SNI до обращения к Compose. Если настроен только порт 80 поддомена, на 443 может ответить посторонний сайт. Команда обновления контейнеров не меняет хостовый Nginx.
+
+1. Проверьте записи A и AAAA поддомена и вывод `sudo nginx -T`. Если уже есть блок для этого имени на 443, исправьте его вместо добавления второго. Сохраните HTTP без перенаправления на HTTPS для старых телефонов.
+2. Для отдельного сертификата добавьте только в существующий HTTP-сервер `wap.gprs-club.ru` строку `location ^~ /.well-known/acme-challenge/ { root /var/www/gprs-acme; }` рядом с `location /`. Если Certbot уже обслуживает этот адрес через webroot, используйте его каталог. При наличии подходящего сертификата достаточно подставить его пути в пример.
+3. Из корня проекта на хосте с Certbot выполните команды ниже. Если IPv6 отключён, уберите строку listen для IPv6 в копии файла. Не меняйте default_server, Colabike, Beszel или общие правила переадресации.
+
+```sh
+sudo mkdir -p /var/www/gprs-acme
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot certonly --webroot -w /var/www/gprs-acme --cert-name wap.gprs-club.ru -d wap.gprs-club.ru
+sudo install -m 644 deploy/nginx-wap-https.conf /etc/nginx/conf.d/gprs-wap-https.conf
+sudo nginx -t && sudo systemctl reload nginx
+curl -I 'https://wap.gprs-club.ru/f/13?v=h'
+curl -I 'http://wap.gprs-club.ru/?v=w'
+curl -IL 'https://wap.gprs-club.ru/'
+```
+
+Первый запрос должен вернуть 308 с Location `https://gprs-club.ru/f/13?v=h`, второй — 200 и WML, последний — страницу клуба. Проверьте, что при продлении сертификата Certbot перезагружает Nginx. Не включайте HSTS includeSubDomains на основном домене, пока нужен HTTP.
