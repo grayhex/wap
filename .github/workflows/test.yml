@@ -9,6 +9,7 @@ on:
       - 'templates/**'
       - 'static/**'
       - 'seed/**'
+      - 'reader/**'
       - 'requirements.txt'
       - 'links.json'
       - '.github/workflows/test.yml'

@@ -11,3 +11,7 @@
 !workshop.py
 !feeds.py
 !books.py
+!midlet.py
+!reader/
+reader/src/
+reader/build.sh

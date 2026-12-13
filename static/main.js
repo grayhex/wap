@@ -1,37 +1,22 @@
 const root = document.documentElement;
-function appearance(key, value) {
-  if (key === "skin") {
-    root.classList.remove("dark", "blue", "red", "green");
-    root.classList.add(value);
-  } else root.dataset.font = value;
-  for (const button of document.querySelectorAll("[data-" + key + "]")) {
-    if (button.tagName === "BUTTON")
-      button.setAttribute(
-        "aria-pressed",
-        String(button.dataset[key] === value),
-      );
-  }
+const sizes = document.querySelectorAll("button[data-font]");
+function resizeText(size) {
+  root.dataset.font = size;
+  for (const button of sizes)
+    button.setAttribute("aria-pressed", String(button.dataset.font === size));
 }
-for (const [key, fallback] of [
-  ["skin", "red"],
-  ["font", "16"],
-]) {
-  const choices = document.querySelectorAll("button[data-" + key + "]");
-  let value = fallback;
-  try {
-    value =
-      localStorage["gprs-club-" + key] ||
-      (key === "skin" && localStorage.theme === "dark" ? "dark" : fallback);
-  } catch {}
-  for (const button of choices) {
-    if (button.dataset[key] === value) appearance(key, value);
-    button.onclick = () => {
-      appearance(key, button.dataset[key]);
-      try {
-        localStorage["gprs-club-" + key] = button.dataset[key];
-      } catch {}
-    };
-  }
+let fontSize = "16";
+try {
+  fontSize = localStorage["gprs-club-font"] || fontSize;
+} catch {}
+resizeText(fontSize);
+for (const button of sizes) {
+  button.onclick = () => {
+    resizeText(button.dataset.font);
+    try {
+      localStorage["gprs-club-font"] = button.dataset.font;
+    } catch {}
+  };
 }
 const drop = document.querySelector("#drop");
 if (drop) {

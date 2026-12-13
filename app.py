@@ -29,6 +29,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 import books
 import feeds
+import midlet
 from catalog import (
     ARTICLES,
     CATS,
@@ -38,6 +39,7 @@ from catalog import (
     SEED,
     SITES,
     add,
+    compatible_models,
     metadata,
     refresh_seed_brand,
 )
@@ -45,6 +47,13 @@ from logos import ota
 from uploads import import_files
 from workshop import TOOLS, draw, encode, latin, sms
 
+SKINS = {
+    "red": "Вишня",
+    "blue": "Море",
+    "green": "Лето",
+    "gray": "Графит",
+    "dark": "Ночь",
+}
 app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_for=1)
 app.config.update(
@@ -83,6 +92,7 @@ def init():
   create table if not exists messages(id integer primary key,sender integer references users on delete cascade,recipient integer references users on delete cascade,body text,created default current_timestamp,seen integer default 0);
   create index if not exists inbox on messages(recipient,sender,id);
   create index if not exists outbox on messages(sender,recipient,id);
+  create table if not exists settings(key text primary key,value text not null);
   create table if not exists hidden_feeds(kind text primary key);
   create table if not exists links(id integer primary key autoincrement,section,label,href unique);
   """)
@@ -127,6 +137,10 @@ def init():
         if db.execute("pragma user_version").fetchone()[0] < 6:
             refresh_seed_brand(db)
             db.execute("pragma user_version=6")
+        if db.execute("pragma user_version").fetchone()[0] < 7:
+            db.create_function("compatible", 3, compatible_models)
+            db.execute("update files set models=compatible(cat,ext,size)")
+            db.execute("pragma user_version=7")
 
 
 init()
@@ -150,6 +164,8 @@ def digest(s):
 
 def url(path="/", **kw):
     params = {"v": g.v}
+    if g.v == "x" and request.args.get("skin") in SKINS:
+        params["skin"] = request.args["skin"]
     if g.v == "x" and request.args.get("view") == "1":
         params["view"] = "1"
     if g.v != "h" and request.args.get("lite") == "1":
@@ -193,13 +209,16 @@ def before():
         return
     g.db = connect()
     ua = request.user_agent.string.lower()
+    g.ot715 = bool(re.search(r"alcatel[ _/-]*(?:one[ _-]*touch|ot)?[ _/-]*715\b", ua))
     g.v = request.args.get("v")
     if g.v not in ["w", "x", "h"]:
         g.v = (
             "w"
-            if "me45" in ua
+            if g.ot715
+            or "me45" in ua
             or (
                 "k790" not in ua
+                and "e72" not in ua
                 and "vnd.wap.wml" in request.headers.get("Accept", "")
                 and "xhtml" not in request.headers.get("Accept", "")
             )
@@ -211,7 +230,7 @@ def before():
     if (
         not g.safe
         and g.v == "h"
-        and request.endpoint in ("download", "preview", "picture")
+        and request.endpoint in ("download", "preview", "picture", "book_download")
     ):
         g.v = "x"
     if not g.safe and g.v == "h":
@@ -280,6 +299,24 @@ def after(r):
         r.content_type = "image/vnd.wap.wbmp"
     if request.endpoint in ("static", "preview", "picture") and r.status_code == 200:
         r.headers["Cache-Control"] = "public, max-age=86400"
+    skin = request.args.get("skin")
+    if (
+        getattr(g, "v", "") in ("h", "x")
+        and request.method == "GET"
+        and r.status_code == 200
+        and request.endpoint not in ("download", "book_download", "preview", "picture")
+    ):
+        if skin in SKINS:
+            r.set_cookie(
+                "gprs_skin",
+                skin,
+                max_age=31536000,
+                secure=request.is_secure,
+                httponly=True,
+                samesite="Lax",
+            )
+        elif skin == "auto":
+            r.delete_cookie("gprs_skin")
     if getattr(g, "v", "") == "x":
         r.headers["Content-Security-Policy"] += "; style-src 'unsafe-inline'"
     return r
@@ -323,6 +360,25 @@ app.jinja_env.globals.update(
 
 
 def page(title, rows=(), note="", form=None, **data):
+    if g.v != "w":
+        default = one("select value from settings where key='skin'")
+        g.default_skin = default[0] if default and default[0] in SKINS else "red"
+        selected = request.args.get("skin", request.cookies.get("gprs_skin"))
+        g.skin = selected if selected in SKINS else g.default_skin
+        data["skins"] = SKINS
+        # Keep the current catalogue/reading position. Never repeat a POST on theme change.
+        path = request.path if request.method == "GET" else "/"
+        args = (
+            {
+                k: v
+                for k, v in request.args.items()
+                if k not in ("skin", "s", "csrf", "v", "path")
+            }
+            if request.method == "GET"
+            else {}
+        )
+        data["skin_links"] = {k: url(path, **args, skin=k) for k in [*SKINS, "auto"]}
+
     if g.v == "w" and len(note) > 260:
         p = max(0, request.args.get("part", 0, int))
         start = p * 260
@@ -482,14 +538,13 @@ def workshop(slug):
     title = TOOLS[slug]
     back = [("Все сервисы", url("/tools"))]
     if slug == "phones":
-        return page(
-            title,
-            [
-                (name + " · " + data[0], url("/files", model=name))
-                for name, data in MODELS.items()
-            ]
-            + back,
-        )
+        models = list(MODELS.items())[offset() :]
+        limit = 5 if g.v == "w" else len(MODELS)
+        rows = [
+            (name + " · " + data[0], url("/files", model=name))
+            for name, data in models[:limit]
+        ]
+        return page(title, more(rows, models, limit, {}) + back)
     if slug == "memo" and not g.user:
         return page(
             title,
@@ -795,7 +850,10 @@ def detail(i):
     if f["ext"] == "wbmp":
         links.append(("На весь экран", url("/mono/" + str(i))))
     elif f["preview"] and g.v == "w":
-        links.append(("WBMP для ME45", f"/pic/{i}.wbmp"))
+        if g.ot715:
+            links.append(("WBMP для OT 715", f"/pic/{i}.wbmp?ot=715"))
+        else:
+            links.append(("WBMP для ME45", f"/pic/{i}.wbmp"))
     links += star_link("file", i)
     return page(
         f["title"],
@@ -826,12 +884,13 @@ def mono(i):
 @app.get("/pic/<int:i>.wbmp")
 def picture(i):
     f = need("select hash,ext from files where id=? and preview", i)
+    height = 90 if request.args.get("ot") == "715" else 54
     if f["ext"] == "wbmp":
         raw = (ROOT / f["hash"]).read_bytes()
-        if raw[2] <= 96 and raw[3] <= 54:
+        if raw[2] <= 96 and raw[3] <= height:
             return Response(raw, content_type=MIME["wbmp"])
     with Image.open(ROOT / (f["hash"] + ".png")) as img:
-        img.thumbnail((96, 54), Image.Resampling.LANCZOS)
+        img.thumbnail((96, height), Image.Resampling.LANCZOS)
         # One clean contour is easier to distinguish on a small LCD than scattered dots.
         mono = ImageOps.autocontrast(img.convert("L"), cutoff=2).convert(
             "1", dither=Image.Dither.NONE
@@ -1362,31 +1421,152 @@ def conversation(i):
 @app.get("/books")
 def library():
     q = request.args.get("q", "").strip()[:32]
+    mode = request.args.get("by")
+    letter = request.args.get("letter", "")[:3]
+    author_id = request.args.get("author", type=int)
     g.db.create_function("fold", 1, str.casefold)
-    where = " from books where instr(fold(title||' '||author),?)"
-    total = one("select count(*)" + where, q.casefold())[0]
-    n = 3 if g.v == "w" else 16
-    items = sql(
-        "select id,title,author"
-        + where
-        + " order by fold(author),fold(title),id limit ? offset ?",
-        q.casefold(),
-        n + 1,
-        offset(),
-    ).fetchall()
-    rows = [
-        (
-            (" · ".join(filter(None, [title, author])))[: 65 if g.v == "w" else 135],
-            url("/book/" + str(i)),
+    g.db.create_function("book_sort", 1, books.sort_key)
+    g.db.create_function("initial", 1, books.initial)
+    n = 2 if g.v == "w" else 14
+    if mode in ("author", "title") and not letter and not q:
+        field = mode
+        count = "count(distinct fold(author))" if mode == "author" else "count(*)"
+        label = "Авторы" if mode == "author" else "Названия"
+        letters = sql(f"""select initial({field}) letter,{count} from books
+            group by letter order by book_sort(letter)""").fetchall()
+        page_size = 6 if g.v == "w" else 80
+        items = letters[offset() :]
+        rows = [
+            (f"{char} [{count}]", url("/books", by=mode, letter=char))
+            for char, count in items[:page_size]
+        ]
+        return page(
+            label,
+            more(rows, items, page_size, {"by": mode}) + [("К книгам", url("/books"))],
+            alphabet=True,
         )
-        for i, title, author in items[:n]
-    ]
+    params = {}
+    where = ""
+    values = []
+    heading = "Библиотека"
+    if q:
+        where = " where instr(fold(title||' '||author),?)"
+        values = [q.casefold()]
+        params = {"q": q}
+        heading = "Поиск"
+    elif author_id is not None:
+        author = need("select author from books where id=?", author_id)[0]
+        heading = author or "Без автора"
+        where = " where fold(author)=?"
+        values = [author.casefold()]
+        params = {"author": author_id}
+    elif mode in ("author", "title") and letter:
+        where = f" where initial({mode})=?"
+        values = [letter]
+        params = {"by": mode, "letter": letter}
+        heading = ("Авторы" if mode == "author" else "Названия") + " · " + letter
+    if params.get("by") == "author":
+        items = sql(
+            """select min(id),author,count(*) from books where initial(author)=?
+                     group by fold(author) order by book_sort(author) limit ? offset ?""",
+            letter,
+            n + 1,
+            offset(),
+        ).fetchall()
+        rows = [
+            (f"{author or 'Без автора'} [{count}]", url("/books", author=i))
+            for i, author, count in items[:n]
+        ]
+        total = one(
+            "select count(distinct fold(author)) from books where initial(author)=?",
+            letter,
+        )[0]
+    else:
+        total = one("select count(*) from books" + where, *values)[0]
+        order = "book_sort(title),book_sort(author),id" if params else "id desc"
+        items = sql(
+            "select id,title,author from books"
+            + where
+            + " order by "
+            + order
+            + " limit ? offset ?",
+            *values,
+            n + 1,
+            offset(),
+        ).fetchall()
+        rows = [
+            (
+                (
+                    " · ".join(
+                        filter(None, [title, author if author_id is None else ""])
+                    )
+                )[: 55 if g.v == "w" else 135],
+                url("/books/" + str(i)),
+            )
+            for i, title, author in items[:n]
+        ]
+    more(rows, items, n, params)
+    if params:
+        if mode in ("author", "title"):
+            rows.append(("К алфавиту", url("/books", by=mode)))
+        rows.append(("Библиотека", url("/books")))
+    else:
+        authors = one(
+            "select count(distinct fold(author)) from books where author!=''"
+        )[0]
+        rows[:0] = [
+            (f"По авторам [{authors}]", url("/books", by="author")),
+            (f"По названиям [{total}]", url("/books", by="title")),
+        ]
+    form = None
+    if not params or (q and g.v != "w"):
+        form = ("Найти", [("q", "Автор или название")], "/books")
     return page(
-        f"Библиотека [{total}]",
-        more(rows, items, n, {"q": q}) + ([("Все книги", url("/books"))] if q else []),
-        "" if items else "Ничего не найдено" if q else "Пока нет книг",
-        ("Найти", [("q", "Автор или название")], "/books"),
+        f"{heading} [{total}]",
+        rows,
+        "" if items else "Не найдено" if params else "Пока нет книг",
+        form,
         limit=32,
+        shelf=not params,
+    )
+
+
+@app.get("/books/<int:i>")
+def book_card(i):
+    b = need("select * from books where id=?", i)
+    n = one("select sum(length(body)) from pages where book=?", i)[0]
+    rows = [("Читать онлайн", url("/book/" + str(i)))]
+    note = (b["author"] or "Без автора") + f" · {n} знаков"
+    if g.v != "w":
+        rows += [
+            ("Скачать книгу JAR", f"/books/{i}.jar"),
+            ("Установить через JAD", f"/books/{i}.jad"),
+        ]
+        note += (
+            ". Java ME · MIDP 2.0, CLDC 1.1. Без интернета. 5 — меню, 7/9 — страницы."
+        )
+    if b["author"]:
+        rows.append(("Книги автора", url("/books", author=i)))
+    rows += star_link("book", i)
+    rows.append(("В библиотеку", url("/books")))
+    return page(b["title"], rows, note, icons=[5, 1, 2, 11, 7, 5] if g.v == "x" else [])
+
+
+@app.get("/books/<int:i>.<ext>")
+def book_download(i, ext):
+    if ext not in ("jar", "jad"):
+        abort(404)
+    b = need("select * from books where id=?", i)
+    data = midlet.build(g.db, b)
+    if ext == "jad":
+        data = (
+            midlet.manifest(b)
+            + f"MIDlet-Jar-URL: {i}.jar\r\nMIDlet-Jar-Size: {len(data)}\r\n"
+        ).encode()
+    return Response(
+        data,
+        content_type=MIME[ext],
+        headers={"Content-Disposition": f'inline; filename="{i}.{ext}"'},
     )
 
 
@@ -1423,6 +1603,7 @@ def book(i):
         rows.append(("Заложить", url(f"/mark/{i}/{pos}")))
         if mark:
             rows += star_link("book", i)
+    rows.append(("О книге" if g.v == "w" else "О книге и JAR", url("/books/" + str(i))))
     rows.append(("Библиотека", url("/books")))
     caption = title + (" · " + author if not pos and author else "")
     return page(
@@ -1480,13 +1661,18 @@ def admin():
             results = import_files(
                 g.db, request.files.getlist("files"), i, request.form.get("profile", "")
             )
+        elif op == "theme":
+            skin = value("skin")
+            if skin not in SKINS:
+                abort(400)
+            sql("insert or replace into settings values('skin',?)", skin)
         elif op == "books":
             results = books.publish(g.db, request.files.getlist("books"))
         elif op == "book":
             sql(
                 "update books set title=?,author=? where id=?",
                 value("title", 70),
-                request.form.get("author", "").strip()[:60],
+                value("author", 60) if request.form.get("author", "").strip() else "",
                 i,
             )
         elif op == "unbook":
@@ -1567,8 +1753,21 @@ def admin():
             )
         else:
             abort(400)
+        if op in ("book", "unbook"):
+            return redirect(
+                url(
+                    "/admin",
+                    bp=request.args.get("bp", 0, int),
+                    bq=request.args.get("bq", "")[:50],
+                )
+                + "#books",
+                303,
+            )
         if op not in ("upload", "books"):
             return redirect(url("/admin", p=offset()), 303)
+    bq = request.args.get("bq", "").strip()[:50]
+    bp = max(0, request.args.get("bp", 0, int))
+    g.db.create_function("fold", 1, str.casefold)
     return page(
         "Управление",
         admin_panel=True,
@@ -1576,7 +1775,13 @@ def admin():
             t: one("select count(*) from " + t)[0]
             for t in ("users", "posts", "articles", "links", "books")
         },
-        books_list=sql("select id,title,author from books order by id desc"),
+        books_list=sql(
+            "select id,title,author from books where instr(fold(title||' '||author),?) order by id desc limit 21 offset ?",
+            bq.casefold(),
+            bp,
+        ).fetchall(),
+        bq=bq,
+        bp=bp,
         channels=[
             (
                 k,

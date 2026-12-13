@@ -16,6 +16,7 @@
 <div class="club">
 {% for i in [1,0,2,3] %}{% set label,href,n=community[i] %}{{entry(['pad','i10','i6','i11'][i],href,label,n,loop.index+4)}}{% endfor %}
 {{entry('reader',u('/books'),'Библиотека',counts.books,9)}}
+{% if counts.books %}<p class="quick"><a href="{{u('/books',by='author')}}">Авторы</a> · <a href="{{u('/books',by='title')}}">Названия</a></p>{% endif %}
 {{entry('i13',u('/sites'),'Каталог сайтов',counts.links,0)}}
 </div>
 {% if channels %}<div class="sky">

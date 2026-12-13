@@ -556,6 +556,7 @@ h2 .down {
 .downloads {
   text-transform: uppercase;
 }
+.gray .welcome,
 .green .welcome,
 .red .welcome,
 .dark .welcome {
@@ -574,4 +575,44 @@ h2 .down {
   line-height: 1.6;
   white-space: pre-wrap;
   max-width: 40em;
+}
+
+html.gray {
+  --bg: #fff;
+  --page: #d5d8dc;
+  --strip: #e6e9ed;
+  --row: #f5f5f5;
+  --light: #778395;
+  --bar: #455262;
+  --deep: #232b37;
+  --line: #c1c7cc;
+  --link: #2c415a;
+  --visited: #514565;
+  --muted: #596674;
+}
+.gray .modes a,
+.green .modes a {
+  color: var(--deep);
+  background: linear-gradient(white, var(--line));
+}
+#skins [aria-current="true"] {
+  font-weight: bold;
+  color: var(--text);
+  text-decoration: none;
+}
+.rowicon {
+  display: inline;
+  margin: 0 6px 0 0;
+  vertical-align: -2px;
+}
+.book-search {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  padding: 6px;
+  background: var(--strip);
+}
+.book-search input {
+  min-width: 0;
 }

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru" class="red"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="ru" class="{{g.skin}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}{% if not home %} — GPRS club{% endif %}</title>
 <link rel="stylesheet" href="/static/style.css"><script src="/static/main.js" defer></script></head>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{g.csrf}}">{% endmacro %}
@@ -9,7 +9,10 @@
 {% endmacro %}
 {% macro links() %}
 {% if note %}<p>{{note}}</p>{% endif %}
-{% for label,href in rows %}<div><a href="{{href}}">{{label}}</a></div>{% endfor %}
+{% for label,href in rows %}
+{% if shelf and loop.index==3 %}<h2>Последние поступления</h2>{% endif %}
+<div><a href="{{href}}">{% if request.path=='/books' and not alphabet %}<img class="rowicon" src="/static/reader.png" alt="">{% endif %}{{label}}</a></div>
+{% endfor %}
 {% endmacro %}
 <body class="{{'admin' if request.path=='/admin'}}">
 <header>
@@ -45,7 +48,8 @@
 {{entry(12,u('/tools/phones'),'Каталог телефонов',phone_count)}}
 {{entry(13,u('/sites'),'Каталог WAP-сайтов',counts.links)}}
 {{entry(6,u('/journal'),'Новости и статьи',counts.articles)}}
-{{entry(5,u('/books'),'Библиотека',counts.books)}}
+<h2><i class="i5"></i><a href="{{u('/books')}}">Библиотека [{{counts.books}}]</a></h2>
+<div class="shortcuts"><a href="{{u('/books',by='author')}}">Авторы</a> | <a href="{{u('/books',by='title')}}">Названия</a> | <a href="{{u('/books')}}">Новые книги</a></div>
 {% if channels %}
 <h2><i class="i14"></i><a href="{{u('/feeds')}}">Ленты [{{channels|sum(attribute=2)}}]</a></h2>
 {% for kind,name,n in channels %}{{entry({'weather':5,'news':6,'stars':7,'jokes':10}[kind],u('/feeds/'~kind),name,n)}}{% endfor %}
@@ -87,7 +91,8 @@
 {% endif %}
 {% if generated %}<img class="generated" src="{{generated}}" alt="Результат">{% endif %}
 {% if mono %}<img src="/preview/{{mono}}" alt="WBMP">{% endif %}
-{% if form %}<form class="stack" action="{{u(form[2])}}" method="{{'get' if form[2]=='/books' else 'post'}}">{% if form[2]=='/books' %}<input type="hidden" name="v" value="h">{% else %}{{csrf()}}{% endif %}
+{% if request.path=='/books' and form %}<form class="book-search" action="/books"><input name="v" type="hidden" value="h"><input type="search" name="q" value="{{request.args.q}}" maxlength="32" aria-label="Автор или название" placeholder="Автор или название"><button>Найти</button></form>
+{% elif form %}<form class="stack" action="{{u(form[2])}}" method="post">{{csrf()}}
 {% for key,label in form[1] %}<label>{{label}}<input type="{{'password' if key=='pw' else 'text'}}" name="{{key}}" required maxlength="{{limit or (48 if key=='msg' and request.path=='/forum' else 120 if key=='msg' else 160)}}"></label>{% endfor %}<button>{{form[0]}}</button></form>{% endif %}
 {% if request.path=="/chat" %}<div id="chat-feed">{{links()}}</div>{% else %}{{links()}}{% endif %}
 {% if own %}<a class="entry" href="{{u('/tools/memo')}}">Заметка для телефона</a><details><summary>Настроить профиль</summary><form action="{{u('/profile')}}" method="post" class="stack">{{csrf()}}
@@ -100,10 +105,7 @@
 </main>
 <footer>
 <div id="skins">Тема
-<button data-skin="blue">Море</button> |
-<button data-skin="green">Лето</button> |
-<button data-skin="red">Вишня</button> |
-<button data-skin="dark">Ночь</button>
+{% for key,name in skins.items() %}<a href="{{skin_links[key]}}" {% if g.skin==key %}aria-current="true"{% endif %}>{{name}}</a> · {% endfor %}<a href="{{skin_links.auto}}">Авто</a>
 <br>Шрифт <button data-font="14">14</button> · <button data-font="16">16</button> · <button data-font="18">18</button>
 </div>
 

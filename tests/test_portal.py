@@ -4,6 +4,7 @@ import re
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,7 +20,7 @@ class Portal(unittest.TestCase):
         app.testing = True
         self.client = app.test_client()
         with connect() as db:
-            for t in ["attempts", "posts", "tickets", "users"]:
+            for t in ["attempts", "posts", "tickets", "users", "books", "settings"]:
                 db.execute("delete from " + t)
 
     def post(self, path, **data):
@@ -40,6 +41,12 @@ class Portal(unittest.TestCase):
 
     def test_xml_and_negotiation(self):
         for ua, v, mime in [
+            ("Alcatel-OT-715/1.0", "w", "text/vnd.wap.wml"),
+            (
+                "Mozilla/5.0 (SymbianOS/9.3; NokiaE72-1)",
+                "x",
+                "application/vnd.wap.xhtml+xml",
+            ),
             ("SIEMENS-ME45/21", "w", "text/vnd.wap.wml"),
             ("SonyEricssonK790i", "x", "application/vnd.wap.xhtml+xml"),
             ("Nokia6300", "x", "application/vnd.wap.xhtml+xml"),
@@ -546,6 +553,145 @@ class Portal(unittest.TestCase):
             self.post("/admin", op="unbook", id=book)
         self.assertEqual(self.client.get(f"/book/{i}").status_code, 404)
         self.assertNotIn("Заря", phone.get(f"/favorites?v=w&s={token}").text)
+
+    def test_catalogue_batch_and_navigation(self):
+        self.admin()
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+            for i in range(300):
+                z.writestr(f"Автор {i // 10:02d}/Том {i:03d}.txt", f"Строка №{i}")
+            z.writestr("Ёжов Илья — Яблоки.txt", "Текст".encode("utf-16"))
+            z.writestr("Ёжов Илья - Арбуз.txt", "Стихи".encode("cp1251"))
+            z.writestr("копия.txt", "Строка №0")
+            z.writestr("../вне.txt", "Пропустить")
+            z.writestr("не книга.txt", b"\x00")
+            z.writestr("архив.jar", b"test")
+        archive.seek(0)
+        r = self.post("/admin", op="books", books=(archive, "library.zip"))
+        self.assertEqual(r.text.count("Добавлена книга"), 302)
+        self.assertIn("Дубликат", r.text)
+        self.assertIn("Проверьте файл", r.text)
+        r = self.client.get("/admin?bq=ЁЖОВ")
+        self.assertIn("Яблоки", r.text)
+        self.assertNotIn("Том 299", r.text)
+        self.assertIn("Том 279", self.client.get("/admin?bp=20").text)
+        for v in "hwx":
+
+            def get(query, v=v):
+                response = self.client.get(f"/books?v={v}&{query}")
+                self.assertEqual(response.status_code, 200)
+                if v != "h":
+                    ET.fromstring(response.data)
+                if v == "w":
+                    self.assertLess(len(response.data), 1400)
+                return response.text
+
+            self.assertIn("По авторам [31]", get(""))
+            self.assertIn("По названиям [302]", get(""))
+            self.assertIn("А [30]", get("by=author"))
+            self.assertIn("Т [300]", get("by=title"))
+            self.assertIn("Том 014", get("by=title&letter=Т&p=14"))
+            r = get("by=author&letter=Ё")
+            self.assertIn("Ёжов Илья [2]", r)
+            author = re.search(r"author=(\d+)", r)[1]
+            r = get("author=" + author)
+            self.assertLess(r.index("Арбуз"), r.index("Яблоки"))
+            self.assertIn("Яблоки", get("q=ябЛО"))
+        self.assertIn(
+            "Ошибка ZIP",
+            self.post("/admin", op="books", books=(io.BytesIO(b"123"), "bad.zip")).text,
+        )
+
+    def test_offline_midlet(self):
+        self.admin()
+        body = "Глава 1\n" + "Лето, снег и берёзы. " * 800 + "\nГлава 2\nКонец."
+        self.post(
+            "/admin",
+            op="books",
+            books=[
+                (io.BytesIO(body.encode()), "Лев - Чтение.txt"),
+                (io.BytesIO("Чужой текст".encode()), "Другое.txt"),
+            ],
+        )
+        with connect() as db:
+            i = db.execute("select id from books where title='Чтение'").fetchone()[0]
+        card = f"/books/{i}"
+        for v in "hwx":
+            r = self.client.get(f"{card}?v={v}")
+            if v == "w":
+                self.assertNotIn("JAR", r.text)
+            else:
+                self.assertIn(card + ".jar", r.text)
+                self.assertIn(card + ".jad", r.text)
+            self.assertIn(f"/book/{i}?", r.text)
+            if v != "h":
+                ET.fromstring(r.data)
+        with patch.dict(os.environ, DOMAIN="gprs-club.ru"):
+            client = app.test_client()
+            jad = client.get(card + ".jad")
+            jar = client.get(card + ".jar")
+        self.assertEqual(jad.mimetype, "text/vnd.sun.j2me.app-descriptor")
+        self.assertEqual(jar.mimetype, "application/java-archive")
+        self.assertIn(f"MIDlet-Jar-URL: {i}.jar\r\n", jad.text)
+        self.assertIn(f"MIDlet-Jar-Size: {len(jar.data)}", jad.text)
+        with zipfile.ZipFile(io.BytesIO(jar.data)) as z:
+            self.assertIsNone(z.testzip())
+            self.assertIn("Hinduc0der", z.read("META-INF/LICENSE.txt").decode())
+            self.assertIn(b"StackMap", z.read("mdreader/ReaderCanvas.class"))
+            self.assertEqual(
+                z.read("mdreader/MDReaderMIDlet.class")[:4], b"\xca\xfe\xba\xbe"
+            )
+            manifest = z.read("META-INF/MANIFEST.MF").decode().strip()
+            self.assertTrue(jad.text.startswith(manifest))
+            self.assertIn("Глава 2".encode("utf-16-be"), z.read("book/info"))
+            lines = []
+            for name in z.namelist():
+                if re.fullmatch("book/[0-9]+", name):
+                    data = io.BytesIO(z.read(name))
+                    for _ in range(data.read(1)[0]):
+                        n = int.from_bytes(data.read(2), "big")
+                        lines.append(data.read(n * 2).decode("utf-16-be"))
+                    self.assertEqual(data.read(), b"")
+            self.assertGreater(len(lines), 32)
+            self.assertEqual(lines[:3], ["Чтение", "Лев", ""])
+            self.assertEqual("".join(lines[3:]), body.replace("\n", ""))
+        self.post("/admin", op="book", id=i, title="Новое, имя", author="Лев")
+        self.assertIn("Новое имя", client.get(card + ".jad").text)
+        self.post("/admin", op="unbook", id=i)
+        self.assertEqual(client.get(card + ".jar").status_code, 404)
+
+    def test_reference_models(self):
+        phone = {"User-Agent": "Alcatel One Touch 715"}
+        response = self.client.get("/f/12", headers=phone)
+        self.assertIn("/pic/12.wbmp?ot=715", response.text)
+        pic = self.client.get("/pic/12.wbmp?ot=715")
+        self.assertGreater(pic.data[3], 54)
+        self.assertLessEqual(pic.data[3], 90)
+        self.assertLessEqual(len(pic.data), 1400)
+        self.assertIn("Alcatel OT 715", self.client.get("/tools/phones?v=w").text)
+        self.assertIn("Nokia E72", self.client.get("/tools/phones?v=x").text)
+        self.assertNotIn("Ничего", self.client.get("/files?model=E72&ext=jar").text)
+        self.assertNotIn("Ничего", self.client.get("/files?model=715&ext=wbmp").text)
+
+    def test_site_themes(self):
+        self.admin()
+        self.assertEqual(self.post("/admin", op="theme", skin="green").status_code, 303)
+        c = app.test_client()
+        for skin in ("green", "blue", "gray", "dark", "red"):
+            path = "/books" if skin == "green" else "/books?skin=" + skin
+            self.assertIn(f'<html lang="ru" class="{skin}">', c.get(path).text)
+            self.assertIn(f'class="{skin}"', c.get("/").text)
+        self.assertEqual(self.post("/admin", op="theme", skin="gray").status_code, 303)
+        self.assertIn('class="red"', c.get("/").text)
+        self.assertIn('class="gray"', c.get("/?skin=auto").text)
+        self.assertIn('class="gray"', c.get("/").text)
+        self.assertIn("/static/gray.png", c.get("/?v=x").text)
+        x = c.get("/books?v=x&skin=blue")
+        ET.fromstring(x.data)
+        self.assertIn("/static/blue.png", x.text)
+        self.assertIn("skin=blue&amp;by=author", x.text)
+        self.assertNotIn("skin=", c.get("/?v=w").text)
+        self.assertEqual(self.post("/admin", op="theme", skin="bad").status_code, 400)
 
     def test_feeds_offline_and_moderation(self):
         import feeds

@@ -1,20 +1,30 @@
 """Normalise plain text and FictionBook into small, stable reading positions."""
 
 import hashlib
+import os
 import re
 import sqlite3
+import sys
+import zipfile
+import zlib
 from pathlib import Path
 
 from defusedxml.ElementTree import ParseError, fromstring
 
 
 def decode(name, raw):
-    title = Path(name).stem
-    author = ""
+    path = Path(name)
+    title = path.stem
+    author = path.parent.name
+    pair = re.split(r"\s+[-—–]\s+", title, maxsplit=1)
+    if len(pair) == 2:
+        author, title = pair
     ext = Path(name).suffix.lower()
     if ext == ".txt":
         try:
-            body = raw.decode("utf-8-sig")
+            body = raw.decode(
+                "utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+            )
         except UnicodeDecodeError:
             body = raw.decode("cp1251")
     elif ext == ".fb2":
@@ -24,13 +34,20 @@ def decode(name, raw):
         info = root.find("{*}description/{*}title-info")
         if info is not None:
             title = info.findtext("{*}book-title") or title
-            author = ", ".join(
-                " ".join(
-                    a.findtext("{*}" + field) or ""
-                    for field in ("first-name", "middle-name", "last-name", "nickname")
+            author = (
+                ", ".join(
+                    " ".join(
+                        a.findtext("{*}" + field) or ""
+                        for field in (
+                            "last-name",
+                            "first-name",
+                            "middle-name",
+                            "nickname",
+                        )
+                    )
+                    for a in info.findall("{*}author")
                 )
-                for a in info.findall("{*}author")
-            )
+            ).strip(" ,") or author
         body = "\n\n".join(
             "".join(p.itertext())
             for section in root.findall("{*}body")
@@ -61,32 +78,114 @@ def chunks(body):
         start = end
 
 
-def publish(db, uploads):
-    results = []
-    if not 1 <= len(uploads) <= 12:
-        return ["Выберите от 1 до 12 книг"]
-    for upload in uploads:
-        name = upload.filename or ""
-        raw = upload.read(4 * 1024**2 + 1)
-        if len(raw) > 4 * 1024**2:
-            results.append("Слишком большая книга · " + name)
-            continue
-        try:
-            title, author, body = decode(name, raw)
-        except (ValueError, ParseError, LookupError, OverflowError):
-            results.append("Проверьте файл TXT или FB2 · " + name)
-            continue
+LIMIT = 4 * 1024**2
+
+
+def publish_one(db, name, stream):
+    raw = stream.read(LIMIT + 1)
+    if len(raw) > LIMIT:
+        return "Слишком большая книга · " + name
+    try:
+        title, author, body = decode(name, raw)
+    except (ValueError, ParseError, LookupError, OverflowError):
+        return "Проверьте файл TXT или FB2 · " + name
+    # Commit per book so a long batch doesn't hold the SQLite writer lock.
+    with db:
         try:
             i = db.execute(
                 "insert into books(title,author,hash) values(?,?,?)",
                 (title, author, hashlib.sha256(body.encode()).hexdigest()),
             ).lastrowid
-        except sqlite3.IntegrityError:
-            results.append("Дубликат · " + title)
-            continue
+        except sqlite3.IntegrityError as error:
+            if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+                raise
+            return "Дубликат · " + title
         db.executemany(
             "insert into pages values(?,?,?)",
             ((i, n, part) for n, part in enumerate(chunks(body))),
         )
-        results.append("Добавлена книга · " + title)
-    return results
+    return "Добавлена книга · " + title
+
+
+def publish(db, uploads):
+    if not 1 <= len(uploads) <= 50:
+        return ["Выберите до 50 книг или один ZIP"]
+    if sum(f.stream.seek(0, os.SEEK_END) for f in uploads) > 96 * 1024**2:
+        return ["За одну загрузку допустимо до 96 МиБ"]
+    for upload in uploads:
+        upload.stream.seek(0)
+    if not any((f.filename or "").lower().endswith(".zip") for f in uploads):
+        return [publish_one(db, Path(f.filename or "").name, f) for f in uploads]
+    if len(uploads) != 1:
+        return ["Загрузите ZIP отдельно"]
+    results = []
+    try:
+        with zipfile.ZipFile(uploads[0].stream, metadata_encoding="cp866") as archive:
+            if (
+                len(archive.filelist) > 1500
+                or sum(f.file_size for f in archive.filelist) > 384 * 1024**2
+            ):
+                return ["В ZIP допустимо до 1500 записей и 384 МиБ после распаковки"]
+            for file in archive.filelist:
+                path = Path(file.filename.replace("\\", "/"))
+                if (
+                    file.is_dir()
+                    or path.suffix.lower() not in (".txt", ".fb2")
+                    or any(p.startswith(".") or p == "__MACOSX" for p in path.parts)
+                ):
+                    continue
+                if (
+                    path.is_absolute()
+                    or file.flag_bits & 1
+                    or file.file_size > LIMIT
+                    or file.compress_type not in (0, 8)
+                ):
+                    results.append("Пропущено · " + file.filename)
+                    continue
+                with archive.open(file) as entry:
+                    results.append(publish_one(db, str(path), entry))
+    except (
+        zipfile.BadZipFile,
+        NotImplementedError,
+        OSError,
+        zlib.error,
+        ValueError,
+        EOFError,
+    ):
+        results.append("Ошибка ZIP. Уже добавленные книги сохранены.")
+    return results or ["В архиве не нашлось TXT или FB2"]
+
+
+def initial(text):
+    text = text.strip(" «»\"“„'").upper()
+    if not text:
+        return "?"
+    if text[0].isdigit():
+        return "0-9"
+    return text[0] if re.match("[А-ЯЁA-Z]", text) else "#"
+
+
+def sort_key(text):
+    # Unicode puts ё after я. In the catalogue it follows е.
+    return text.casefold().strip(" «»\"“„'").replace("ё", "е\uffff")
+
+
+if __name__ == "__main__":
+    folder = Path(sys.argv[1]).resolve(strict=True)
+    db = sqlite3.connect(
+        (Path(os.environ["DATA"]) / "signal.db").as_uri() + "?mode=rw",
+        uri=True,
+        timeout=30,
+    )
+    db.execute("select id from books limit 1")
+    for path in sorted(folder.rglob("*")):
+        if (
+            path.is_file()
+            and not path.is_symlink()
+            and not any(p.startswith(".") for p in path.relative_to(folder).parts)
+            and path.suffix.lower() in (".txt", ".fb2")
+        ):
+            with path.open("rb") as stream:
+                print(
+                    publish_one(db, str(path.relative_to(folder)), stream), flush=True
+                )
