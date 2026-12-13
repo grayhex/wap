@@ -38,8 +38,9 @@ python3 tests/wsp.py wap.gprs-club.ru
 
 | Адрес | Назначение |
 |---|---|
-| https://gprs-club.ru/ | Автовыбор по User-Agent и Accept, параметр ?v=h для HTML |
+| https://gprs-club.ru/ | WAP 2.0 по умолчанию, WML по заголовкам, ?v=h для HTML |
 | https://gprs-club.ru/admin | Администратор, вход по ADMIN_PASSWORD |
+| https://wap.gprs-club.ru/ | 308 на основной домен с сохранением пути и параметров |
 | http://wap.gprs-club.ru/?v=x | XHTML Mobile Profile |
 | http://wap.gprs-club.ru/?v=w | WML 1.1 для WAP-шлюза |
 

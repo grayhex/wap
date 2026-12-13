@@ -226,7 +226,7 @@ class Portal(unittest.TestCase):
         self.assertEqual(guest.get("/brand/w.wbmp").data, wbmp.data)
         self.assertEqual(upload(Path("seed/fog.jpg").read_bytes()).status_code, 303)
         self.assertEqual(self.post("/admin", op="reset_brand").status_code, 303)
-        self.assertIn("/static/gprs.svg", guest.get("/").text)
+        self.assertIn("/static/gprs.svg", guest.get("/?v=h").text)
         self.assertEqual(guest.get("/brand/x.png").status_code, 404)
 
     def test_mobile_catalog_and_preferences(self):
@@ -567,6 +567,140 @@ class Portal(unittest.TestCase):
             self.assertFalse(list(folder.glob("*.jar")))
             self.post("/admin", op="unpublish", id=row[0])
 
+    def test_browser_profiles_and_phone_cards(self):
+        for ua, accept, mime in [
+            ("Mozilla/5.0", "text/html,application/xhtml+xml", "application/xhtml+xml"),
+            (
+                "SIE-S55",
+                "application/vnd.wap.xhtml+xml,text/vnd.wap.wml",
+                "application/vnd.wap.xhtml+xml",
+            ),
+            ("UP.Browser", "application/vnd.wap.wmlc,*/*", "text/vnd.wap.wml"),
+            ("SonyEricssonK790i", "text/vnd.wap.wml", "application/vnd.wap.xhtml+xml"),
+            ("Nokia7110/1.0", "*/*", "text/vnd.wap.wml"),
+        ]:
+            r = self.client.get("/", headers={"User-Agent": ua, "Accept": accept})
+            self.assertEqual(r.mimetype, mime, ua)
+            ET.fromstring(r.data)
+        self.assertEqual(self.client.get("/?v=h").mimetype, "text/html")
+        import phones
+
+        for model in phones.NOTES:
+            r = self.client.get(
+                "/tools/phones", query_string={"phone": model, "v": "w"}
+            )
+            self.assertEqual(r.status_code, 200)
+            ET.fromstring(r.data)
+
+    def test_import_metadata_screenshot_and_cleanup(self):
+        import hashlib
+        import json
+        import sqlite3
+        import zlib
+
+        import variants
+
+        self.admin()
+        for flow, yes, no in [
+            (1, "autofind", "profile"),
+            (8, "profile", "autofind"),
+            (9, "books", "autofind"),
+        ]:
+            page = (
+                self.client.get(f"/admin?upload={flow}")
+                .text.split('id="upload">')[1]
+                .split("</section>")[0]
+            )
+            self.assertIn(yes, page)
+            self.assertNotIn(no, page)
+        data = io.BytesIO(Path("seed/Guess.jar").read_bytes())
+        with zipfile.ZipFile(data, "a") as jar:
+            jar.writestr("build.txt", "cms")
+        raw = data.getvalue()
+        crc = f"{zlib.crc32(raw):08X}"
+        digest = hashlib.sha256(raw).hexdigest()
+        index = {
+            crc: {
+                "MIDlet-Name": "Guess",
+                "MIDlet-Version": "1.0.0",
+                "MIDlet-Vendor": "GPRS club",
+                "MIDlet-Description": "Из индекса",
+                "MIDlet-Genre": "Логика",
+                "paths": ["Guess.jar"],
+            }
+        }
+        r = self.post(
+            "/admin",
+            op="rejar",
+            index=(io.BytesIO(json.dumps(index).encode()), "games.json"),
+        )
+        self.assertEqual(r.status_code, 303)
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(variants, "CACHE", Path(folder)),
+        ):
+            with sqlite3.connect(Path(folder) / "archive.db") as db:
+                db.execute("create table builds(sha256,filename,titleKey,vendorKey)")
+                db.execute(
+                    "insert into builds values(?, 'Guess_128x160.jar','guess','gprsclub')",
+                    (digest,),
+                )
+            db.close()
+            r = self.post(
+                "/admin",
+                op="upload",
+                kind=2,
+                id=2,
+                files=(io.BytesIO(raw), "Guess.jar"),
+            )
+            self.assertIn("MGO", r.text)
+        with connect() as db:
+            f = db.execute("select * from files where hash=?", (digest,)).fetchone()
+        i = f["id"]
+        self.assertEqual(
+            (f["genre"], f["body"], f["size"]), ("Логика", "Из индекса", "128x160")
+        )
+        r = self.post(
+            "/admin",
+            op="edit",
+            id=i,
+            cat=2,
+            title="Guess [SEfan.RU]",
+            body="Вручную",
+            pictures=(io.BytesIO(Path("seed/fog.jpg").read_bytes()), "pic.jpg"),
+        )
+        self.assertEqual(r.status_code, 303)
+        self.post("/admin", op="enrich", jars=[i])
+        for version in "hx":
+            card = self.client.get(f"/f/{i}?v={version}").text
+            for label in ("/image/", "Разработчик", "Вручную"):
+                self.assertIn(label, card)
+        action = {"op": "batch", "all_filtered": "1"}
+        self.assertEqual(
+            self.post("/admin", command="move", cat=1, **action).status_code, 400
+        )
+        for cat, params in [
+            (2, {"command": "move", "cat": 1}),
+            (1, {"command": "replace", "find": "sefan.ru", "replacement": ""}),
+        ]:
+            self.assertEqual(
+                self.post(
+                    f"/admin?fc={cat}&fx=jar&fq=SEfan.RU", **params, **action
+                ).status_code,
+                303,
+            )
+        with connect() as db:
+            self.assertEqual(
+                tuple(
+                    db.execute(
+                        "select cat,title from files where id=?", (i,)
+                    ).fetchone()
+                ),
+                (1, "Guess"),
+            )
+            db.execute("delete from rejar where crc=?", (crc,))
+        self.post("/admin", op="unpublish", id=i)
+
     def test_hundred_jars(self):
         self.admin()
         archive = io.BytesIO()
@@ -594,6 +728,22 @@ class Portal(unittest.TestCase):
                 )
             ]
         self.assertEqual(len(ids), 100)
+        changed = self.post(
+            "/admin?fc=1&fx=jar&fq=Игра",
+            op="batch",
+            command="replace",
+            all_filtered="1",
+            find="игРА",
+            replacement="Тест",
+        )
+        self.assertEqual(changed.status_code, 303)
+        with connect() as db:
+            self.assertEqual(
+                db.execute(
+                    "select count(*) from files where genre='Тест' and title like 'Тест %'"
+                ).fetchone()[0],
+                100,
+            )
         for start in range(0, 100, 20):
             self.post(
                 "/admin",
@@ -669,7 +819,7 @@ class Portal(unittest.TestCase):
 
     def test_home_and_search(self):
         init()
-        self.assertIn("БЕСПЛАТНЫЕ ЗАГРУЗКИ", self.client.get("/").text)
+        self.assertIn("БЕСПЛАТНЫЕ ЗАГРУЗКИ", self.client.get("/?v=h").text)
         r = self.client.get(
             "/files",
             query_string={
@@ -715,7 +865,7 @@ class Portal(unittest.TestCase):
         with patch.dict(os.environ, DOMAIN="gprs-club.test"):
             self.assertEqual(phone.post("/admin", data={}).status_code, 403)
             self.assertTrue(
-                phone.get("/").location.startswith("https://gprs-club.test/")
+                phone.get("/?v=h").location.startswith("https://gprs-club.test/")
             )
             r = phone.post("/login?v=w", data={"pin": pin})
             self.assertEqual(
@@ -1267,13 +1417,13 @@ class Portal(unittest.TestCase):
         self.assertEqual(self.post("/admin", op="theme", skin="green").status_code, 303)
         c = app.test_client()
         for skin in ("green", "blue", "gray", "dark", "red"):
-            path = "/books" if skin == "green" else "/books?skin=" + skin
+            path = "/books?v=h" if skin == "green" else "/books?v=h&skin=" + skin
             self.assertIn(f'<html lang="ru" class="{skin}">', c.get(path).text)
-            self.assertIn(f'class="{skin}"', c.get("/").text)
+            self.assertIn(f'class="{skin}"', c.get("/?v=h").text)
         self.assertEqual(self.post("/admin", op="theme", skin="gray").status_code, 303)
-        self.assertIn('class="red"', c.get("/").text)
-        self.assertIn('class="gray"', c.get("/?skin=auto").text)
-        self.assertIn('class="gray"', c.get("/").text)
+        self.assertIn('class="red"', c.get("/?v=h").text)
+        self.assertIn('class="gray"', c.get("/?v=h&skin=auto").text)
+        self.assertIn('class="gray"', c.get("/?v=h").text)
         self.assertIn("/static/gray.png", c.get("/?v=x").text)
         x = c.get("/books?v=x&skin=blue")
         ET.fromstring(x.data)

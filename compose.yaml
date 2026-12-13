@@ -8,6 +8,7 @@ services:
       - exchange:/exchange
       - cache:/cache:ro
       - rss:/rss
+      - gameindex:/index:ro
     environment:
       FEED_DIR: /cache
       RSS_CONFIG: /rss/config.json

@@ -36,11 +36,14 @@
 {% endcall %}</section>
 <section id="java"><h2>Java · менеджер сборок</h2>
 <p>Поиск по индексу MGO. Обработчик запускается профилем Docker Compose <code>archive</code>. Загружайте только сборки, которые имеете право использовать.</p>
-<form method="post">{{action('lookup')}}
+<details><summary>Индексы · reJARchiver [{{rejar_count}}] · MGO {{'готов' if index_ready else 'не построен'}}</summary>
+<form method="post" enctype="multipart/form-data">{{action('rejar')}}<label>JSON из index.py, до 8 МиБ<input type="file" name="index" accept=".json" required></label><button>Добавить индекс</button></form>
+<small>Сначала загрузите индекс, затем игры. Для уже загруженных JAR отметьте их в списке ниже и заполните пропуски. Заполненные поля сохраняются.</small></details>
+<form method="post">{{csrf()}}
 <input type="search" id="jar-query" placeholder="Игра, издатель или версия">
 <div class="builds">{% for f in jars %}<label><input type="checkbox" name="jars" value="{{f.id}}"><span><strong>{{f.title}} · {{f.size or 'экран неизвестен'}}</strong><br><small>{{f.info}} · {{f.variant}}</small></span></label>{% else %}Загрузите сборки JAR через «Загрузка».{% endfor %}</div>
-<fieldset><legend>Найти недостающие версии</legend>{% for size in targets %}<label><input name="target" type="checkbox" value="{{size}}" {{'checked' if loop.index in (2,3,4,5)}}>{{size}}</label>{% endfor %}</fieldset>
-<button>Найти и скачать для проверки</button></form>
+<button name="op" value="enrich">Заполнить пропуски в карточках</button><fieldset><legend>Найти недостающие версии</legend>{% for size in targets %}<label><input name="target" type="checkbox" value="{{size}}" {{'checked' if loop.index in (2,3,4,5)}}>{{size}}</label>{% endfor %}</fieldset>
+<button name="op" value="lookup">Найти и скачать для проверки</button></form>
 <h3>Очередь</h3><p>{{archive[0]}} · <button type="button" id="refresh-java">Обновить</button></p>
 {% for row in archive[1] %}<article><strong>{{row.job.title}}</strong> · №{{row.job.id}}
 {% if row.pending %} · В очереди{% else %} · Проверок {{row.attempts}}{% if row.failures %} · Ошибок загрузки {{row.failures}}{% endif %}

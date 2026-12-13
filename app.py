@@ -36,6 +36,7 @@ import cms
 import feeds
 import logos
 import midlet
+import phones
 import studios
 import tones
 import variants
@@ -101,6 +102,7 @@ def init():
   create table if not exists messages(id integer primary key,sender integer references users on delete cascade,recipient integer references users on delete cascade,body text,created default current_timestamp,seen integer default 0);
   create index if not exists inbox on messages(recipient,sender,id);
   create index if not exists outbox on messages(sender,recipient,id);
+  create table if not exists rejar(crc text primary key,title text,vendor text,version text,screen text,genre text,description text);
   create table if not exists settings(key text primary key,value text not null);
   create table if not exists hidden_feeds(kind text primary key);
   """)
@@ -190,7 +192,7 @@ def url(path="/", **kw):
         params["skin"] = request.args["skin"]
     if g.v == "x" and request.args.get("font") in ("small", "medium", "large"):
         params["font"] = request.args["font"]
-    if g.v == "x" and request.args.get("view") == "1":
+    if g.get("view"):
         params["view"] = "1"
     if g.v != "h" and request.args.get("lite") == "1":
         params["lite"] = 1
@@ -235,21 +237,25 @@ def before():
     ua = request.user_agent.string.lower()
     g.ot715 = bool(re.search(r"alcatel[ _/-]*(?:one[ _-]*touch|ot)?[ _/-]*715\b", ua))
     g.v = request.args.get("v")
-    if g.v not in ["w", "x", "h"]:
-        g.v = (
-            "w"
-            if g.ot715
-            or "me45" in ua
-            or (
-                "k790" not in ua
-                and "e72" not in ua
-                and "vnd.wap.wml" in request.headers.get("Accept", "")
-                and "xhtml" not in request.headers.get("Accept", "")
-            )
-            else "x"
-            if re.search("nokia|sonyericsson|series60|midp|wap2", ua)
-            else "h"
+    accept = request.headers.get("Accept", "")
+    if g.v not in ("h", "x", "w"):
+        if (
+            request.endpoint in ("admin", "login", "pin", "profile")
+            or (session.get("uid") or session.get("admin"))
+            and not request.args.get("s")
+        ):
+            g.v = "h"
+        else:
+            g.v = phones.negotiate(ua, accept, g.ot715)
+    g.view = g.v == "x" and (
+        request.args.get("view") == "1"
+        or phones.browser(ua, accept)
+        and (
+            "v" not in request.args
+            or "text/html" in accept
+            or "application/xhtml+xml" in accept
         )
+    )
     g.safe = request.is_secure or not os.getenv("DOMAIN")
     if (
         not g.safe
@@ -354,6 +360,8 @@ def after(r):
                 if not one("select 1 from files where hash=?", digest_):
                     for suffix in ("", ".png"):
                         (ROOT / (digest_ + suffix)).unlink(missing_ok=True)
+    r.vary.add("Accept")
+    r.vary.add("User-Agent")
     r.headers.update(
         {
             "X-Content-Type-Options": "nosniff",
@@ -543,9 +551,7 @@ def page(title, rows=(), note="", form=None, **data):
         content_type={
             "h": "text/html",
             "w": "text/vnd.wap.wml",
-            "x": "application/xhtml+xml"
-            if request.args.get("view") == "1"
-            else "application/vnd.wap.xhtml+xml",
+            "x": "application/xhtml+xml" if g.view else "application/vnd.wap.xhtml+xml",
         }[g.v]
         + "; charset=utf-8",
     )
@@ -965,7 +971,7 @@ def home():
         tools_count=len(TOOLS),
         java=next((c for c in cats if c["id"] == 1), None),
         community=community,
-        phone_count=len(MODELS),
+        phone_count=len(phones.NOTES),
         **panel,
         cats=cats,
     )
@@ -1127,13 +1133,36 @@ def workshop(slug):
             else None,
         )
     if slug == "phones":
-        models = list(MODELS.items())[offset() :]
-        limit = 5 if g.v == "w" else len(MODELS)
+        model = request.args.get("phone")
+        if model:
+            if model not in phones.NOTES:
+                abort(404)
+            year, standard, body = phones.NOTES[model]
+            rows = (
+                [("Подобрать файлы", url("/files", model=model))]
+                if model in MODELS
+                else []
+            )
+            if model == "Nokia 3310":
+                rows = [("Логотипы оператора", url("/tools/logo"))]
+            parent = url("/tools/phones", p=offset())
+            return page(
+                model,
+                rows + [("Все телефоны", parent)],
+                f"{year} · {standard}\n{body}",
+                back=parent,
+            )
+        models = list(phones.NOTES.items())[offset() :]
+        limit = 5 if g.v == "w" else len(phones.NOTES)
         rows = [
-            (name + " · " + data[0], url("/files", model=name))
+            (name + " · " + data[0], url("/tools/phones", phone=name, p=offset()))
             for name, data in models[:limit]
         ]
-        return page(title, more(rows, models, limit, {}) + back)
+        return page(
+            f"Телефоны [{len(phones.NOTES)}]",
+            more(rows, models, limit, {}) + back,
+            icons=[12] * len(rows) if g.v != "w" else None,
+        )
     if slug == "memo" and not g.user:
         return page(
             title,
@@ -1454,7 +1483,18 @@ def detail(i):
     ):
         return game_detail(f)
     if f["ext"] == "jar" and g.v != "w":
-        return software(f, [f], f["body"], url("/files", c=f["cat"]))
+        photos = [
+            asset("/image/" + str(r[0]))
+            for r in sql("select id from pictures where file=? order by id limit 8", i)
+        ]
+        return software(
+            f,
+            [f],
+            f["body"],
+            url("/files", c=f["cat"]),
+            photos,
+            request.args.get("shot", 0, int) % max(1, len(photos)),
+        )
     links = [("Скачать " + f["ext"].upper(), "/d/" + str(i) + "." + f["ext"])]
     if f["ext"] == "jar":
         links.append(("Установить JAD", "/d/" + str(i) + ".jad"))
@@ -1657,7 +1697,8 @@ def login():
         return page(
             "Вход",
             rows=[
-                ("Регистрация (HTTPS)", app.jinja_env.globals["web"] + "/register?v=h")
+                ("Вход по паролю (HTTPS)", app.jinja_env.globals["web"] + "/login?v=h"),
+                ("Регистрация (HTTPS)", app.jinja_env.globals["web"] + "/register?v=h"),
             ],
             note="Разовый код в кабинете на ПК. HTTP открыт. Сеанс 30 мин.",
             form=("Войти", [("pin", "Код")], "/login"),
@@ -2462,9 +2503,32 @@ def admin():
             session["admin"] = True
             return jump("/admin")
         return page("Администрирование", form=("Войти", [("pw", "Пароль")], "/admin"))
+    fc = request.args.get("fc", 0, int)
+    fq = request.args.get("fq", "").strip()[:48]
+    where = " from files where (?=0 or cat=?) and instr(fold(title||' '||variant),?)"
+    fx = request.args.get("fx", "")[:8]
+    where += " and (?='' or ext=?)"
+    args = (fc, fc, fq.casefold(), fx, fx)
+    g.db.create_function("fold", 1, str.casefold)
     if request.method == "POST":
         op = value("op")
         i = request.form.get("id", type=int)
+        if op == "rejar":
+            variants.load_rejar(g.db, request.files.get("index"))
+            return redirect("/admin#java", 303)
+        if op == "enrich":
+            ids = request.form.getlist("jars", type=int)
+            if not 1 <= len(ids) <= 100:
+                abort(400, "Отметьте от 1 до 100 JAR")
+            for key in ids:
+                f = need("select * from files where id=? and ext='jar'", key)
+                source = variants.enrich(
+                    g.db, key, (ROOT / f["hash"]).read_bytes(), f["variant"]
+                )
+                results.append(f["title"] + " · " + source)
+            return page(
+                "Обработка JAR", [("К сборкам", "/admin#java")], "\n".join(results)
+            )
         if op == "operator":
             bits = value("bits", 252)
             if not re.fullmatch("[a-f0-9]{252}", bits) or bits == "f" * 252:
@@ -2581,12 +2645,37 @@ def admin():
             cms.images(g.db, "article", i)
         elif op in ("batch", "unpublish", "edit"):
             ids = request.form.getlist("selected", type=int) if op == "batch" else [i]
-            if not ids or len(ids) > 24:
-                abort(400, "Отметьте файлы")
             command = value("command") if op == "batch" else op
-            for key in ids:
+            if op == "batch" and request.form.get("all_filtered"):
+                if not (fc or fx or fq) or command not in ("move", "replace"):
+                    abort(400, "Уточните фильтр")
+                sql("begin immediate")
+                ids = [r[0] for r in sql("select id" + where, *args)]
+            elif len(ids) > 24:
+                abort(400)
+            if not ids:
+                abort(400, "Отметьте файлы")
+            if command == "replace":
+                needle = re.compile(re.escape(value("find", 70)), re.IGNORECASE)
+                replacement = request.form.get("replacement", "")
+                if len(replacement) > 70 or re.search(r"[\x00-\x1f]", replacement):
+                    abort(400, "Проверьте текст замены")
+            for key in set(ids):
                 f = need("select * from files where id=?", key)
-                if command == "unpublish":
+                if command == "replace":
+                    if not needle.search(f["title"]):
+                        continue
+                    title = needle.sub(lambda _: replacement, f["title"])
+                    title = " ".join(
+                        re.sub(r"\[\s*\]|\(\s*\)", "", title).split()
+                    ).strip(" -–—·_")
+                    if not 1 <= len(title) <= 70:
+                        abort(
+                            400,
+                            "Замена даёт пустое или слишком длинное название. Ничего не изменено.",
+                        )
+                    sql("update files set title=? where id=?", title, key)
+                elif command == "unpublish":
                     sql("delete from files where id=?", key)
                     sql("delete from favorites where kind='file' and target=?", key)
                     g.setdefault("removed", []).append(f["hash"])
@@ -2598,7 +2687,9 @@ def admin():
                     )
                 elif command in ("move", "edit"):
                     c = request.form.get("cat", type=int)
-                    need("select id from categories where id=?", c)
+                    layout = need("select layout from categories where id=?", c)[0]
+                    if layout == "games" and f["ext"] != "jar":
+                        abort(400, "В раздел игр можно перенести только JAR")
                     size = f["size"]
                     if command == "edit":
                         if f["ext"] == "jar":
@@ -2645,7 +2736,20 @@ def admin():
             kind = request.form.get("kind", 0, type=int)
             if i or kind:
                 dest = i or kind
-                need("select id from categories where id=?", dest)
+                layout = need("select layout from categories where id=?", dest)[0]
+                if kind and dest <= 8 and dest != kind:
+                    abort(400, "Выберите раздел для этого типа файлов")
+                if not kind and layout == "games":
+                    kind = 1
+                if (
+                    kind == 1
+                    and dest != 1
+                    and layout != "games"
+                    and one("select 1 from files where cat=? and ext!='jar'", dest)
+                ):
+                    abort(400, "Для игр выберите пустой раздел или раздел с JAR")
+                if kind != 1 and layout == "games":
+                    abort(400, "Выберите раздел для этого типа файлов")
                 if request.form.get("layout"):
                     cms.layout(g.db, dest)
                 elif kind == 1:
@@ -2663,7 +2767,7 @@ def admin():
                 cms.access(),
                 request.form.get("game", "").strip()[:70],
             )
-            if request.form.get("autofind"):
+            if kind == 1 and request.form.get("autofind"):
                 for row in sql(
                     "select min(id) from files where id>? and ext='jar' group by cat,title,genre,publisher(info)",
                     previous,
@@ -2784,12 +2888,6 @@ def admin():
             )
         if op not in ("upload", "books"):
             return redirect(url("/admin", p=offset()), 303)
-    fc = request.args.get("fc", 0, int)
-    fq = request.args.get("fq", "").strip()[:48]
-    where = " from files where (?=0 or cat=?) and instr(fold(title||' '||variant),?)"
-    fx = request.args.get("fx", "")[:8]
-    where += " and (?='' or ext=?)"
-    args = (fc, fc, fq.casefold(), fx, fx)
     bq = request.args.get("bq", "").strip()[:50]
     bp = max(0, request.args.get("bp", 0, int))
     bc = request.args.get("bc", "")[:40]
@@ -2801,6 +2899,16 @@ def admin():
     return page(
         "Управление",
         admin_panel=True,
+        flow=request.args.get("upload", 0, int),
+        attached=sql(
+            "select id,file from pictures where file in (select id"
+            + where
+            + " order by id desc limit 24 offset ?) order by id",
+            *args,
+            offset(),
+        ).fetchall(),
+        index_ready=variants.index_ready(),
+        rejar_count=one("select count(*) from rejar")[0],
         latest=sql(
             "select id,title,ext,downloads,bytes from files order by id desc limit 6"
         ).fetchall(),

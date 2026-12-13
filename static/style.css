@@ -323,11 +323,11 @@ html[data-font="16"] body:not(.admin) {
   background: transparent;
 }
 .brand img {
-  width:100%;object-fit:contain;
+  width:100%;max-width:290px;max-height:54px;object-fit:contain;
   height: auto;
   margin: 0 auto;
 }
-.admin .brand img {
+.admin .brand img, body:not(:has(.welcome)) .brand img {
   width: 120px;max-height:46px;
 }
 nav {

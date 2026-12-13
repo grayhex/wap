@@ -6,3 +6,6 @@ http://{$WAP_DOMAIN} {
  respond @deny 403
  reverse_proxy app:5050
 }
+https://{$WAP_DOMAIN} {
+ redir https://{$DOMAIN}{uri} 308
+}

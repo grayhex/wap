@@ -1,10 +1,6 @@
 <datalist id="collections">{% for name,n in collections %}<option value="{{name}}">{{n}}</option>{% endfor %}</datalist>
 <details {{'open' if not stats.books or request.form.get('op')=='books'}}><summary>Загрузить TXT, FB2 или ZIP</summary>
-<form method="post" enctype="multipart/form-data">{{action('books')}}
-<label>До 50 книг или один ZIP. До 4 МиБ на книгу и 96 МиБ за раз.<input name="books" type="file" accept=".txt,.fb2,.zip" multiple required></label>
-<input name="collection" list="collections" maxlength="40" placeholder="Папка" value="{{bc}}">
-<button>Загрузить книги</button></form>
-<small>TXT в UTF-8, UTF-16 с BOM или Windows-1251. Пример «Пушкин Александр - Метель.txt» или «Пушкин Александр/Метель.txt» в ZIP. Для FB2 берём поля книги.</small></details>
+{% include 'book-upload.html' %}</details>
 <form method="get" action="/admin#manager"><input type="search" maxlength="50" name="bq" placeholder="Автор или название" value="{{bq}}">
 <select name="bc"><option value="">Все папки</option>{% for name,n in collections %}<option value="{{name}}" {{'selected' if bc==name}}>{{name}} ({{n}})</option>{% endfor %}</select>
 <select name="bs">{% for k,t in [('new','Новые'),('author','По автору'),('title','По названию')] %}<option value="{{k}}" {{'selected' if bs==k}}>{{t}}</option>{% endfor %}</select>
