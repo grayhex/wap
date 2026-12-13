@@ -696,3 +696,5 @@ html.gray {
 .badge.spec {background:#426477}
 .badge.screen {background:#326843}
 .build a {display:inline}
+.software .jar-download {margin-top:5px;border:0;border-top:1px solid var(--line);padding:10px 0 4px}
+.software .jar-download img,.software p:not(.picture) img {display:inline;margin:0 3px 0 0}

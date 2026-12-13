@@ -18,7 +18,7 @@
 {% if b.variant %}<b>{{b.variant|xmltext}}</b><br/>{% endif %}
 {% if b.screen %}<span class="badge screen">{{b.screen|xmltext}}</span> {% endif %}
 {% for tag in b.tags %}<span class="badge{{' spec' if not loop.first}}">{{'v' if loop.first}}{{tag|xmltext}}</span> {% endfor %}
-<br/>{% if graphics %}<img src="/static/i2.png" alt=""/> {% endif %}<a href="{{b.jar}}"><b>Скачать JAR</b></a> {{b.size}} · <a href="{{b.jad}}">JAD</a> <span>↓{{b.downloads}}</span>
+<p class="jar-download">{% if graphics %}<img src="/static/i2.png" alt=""/> {% endif %}<a href="{{b.jar}}"><b>Скачать JAR</b></a> {{b.size}} · <a href="{{b.jad}}">JAD</a> <span>↓{{b.downloads}}</span></p>
 </div>{% endfor %}
 </div>
 {% endif %}

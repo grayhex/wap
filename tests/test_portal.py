@@ -407,22 +407,15 @@ class Portal(unittest.TestCase):
 
         self.admin()
         mid = Path("seed/bell.mid").read_bytes()
-        for ext in ("midi", "amr", "mmf", "wav", "mp3"):
-            raw = (
-                mid
-                if ext == "midi"
-                else tones.convert(
-                    mid,
-                    "mid",
-                    "mp3" if ext == "wav" else ext,
-                    0,
-                    2,
-                    1,
-                    -1,
-                    4,
-                    ext == "wav",
-                )
-            )
+        # Decode an AMR excerpt of bell.mid even on hosts without the optional encoder.
+        samples = {
+            "midi": mid,
+            "amr": Path("tests/bell.amr").read_bytes(),
+            "mmf": Path("seed/bell.mmf").read_bytes(),
+            "mp3": Path("seed/bell.mp3").read_bytes(),
+            "wav": tones.convert(mid, "mid", "mp3", 0, 2, 1, -1, 4, True),
+        }
+        for ext, raw in samples.items():
             response = self.post(
                 "/admin",
                 op="tone",
