@@ -1,5 +1,5 @@
 <section id="upload">
-{% set flows=[(1,1,'Java-игры','JAR, JAD и ZIP с играми'), (2,2,'Приложения','Java ME и архивы программ'),(9,21,'Книги','TXT, FB2 и ZIP по авторам'), (8,8,'Видео','Ролики, архивы 3GP и конвертация'), (4,4,'Мелодии','MIDI, MP3, MMF, WAV и AMR'),(5,5,'Обои','PNG, JPEG и WBMP'),(3,3,'Symbian','Установочные файлы SIS и SISX'),(6,6,'Темы','Оформление телефонов в THM'),(7,7,'Анимации','GIF и ZIP с анимациями')] %}
+{% set flows=[(1,1,'Java-игры','JAR, JAD и ZIP с играми'), (2,2,'Приложения','Java ME и архивы программ'),(9,21,'Книги','TXT, FB2 и ZIP по авторам'), (8,8,'Видео','Ролики, архивы 3GP и конвертация'), (4,4,'Мелодии','MIDI, MP3, MMF, WAV и AMR'),(5,5,'Картинки','PNG, JPEG и WBMP'),(3,3,'Symbian','Установочные файлы SIS и SISX'),(6,6,'Темы','Оформление телефонов в THM'),(7,7,'Анимации','GIF и ZIP с анимациями')] %}
 {% set current=flows|selectattr(0,'eq',flow)|first %}
 {% if not current %}
 <h2>Что загрузить?</h2>
@@ -16,8 +16,8 @@
 <form id="publish" enctype="multipart/form-data" method="post">{{csrf()}}<input type="hidden" name="op" value="upload"><input type="hidden" name="kind" value="{{flow}}">
 <div class="upload-fields">
 <label>Раздел загрузок<select name="id" required>{% for c in cats if c.id==flow or c.id>8 and (flow==1 or c.layout!='games') %}<option value="{{c.id}}" {{'selected' if c.id==flow}}>{{c.name}}</option>{% endfor %}</select></label>
-{% if flow==1 %}<label>Жанр<input name="genre" list="genres" maxlength="40" placeholder="Из архива или JAR"></label>
-{% else %}<label>Порядок в разделе<select name="layout"><option value="">Не менять</option><option value="flat">Один каталог</option><option value="alpha">Формат и алфавит</option></select></label>{% endif %}
+{% if flow==1 %}<label>Жанр<select name="genre"><option value="">Из архива или JAR</option>{% for name in groups[1] %}<option>{{name}}</option>{% endfor %}</select></label>
+{% else %}{% if flow in (2,5) %}<label>Подкатегория<select name="genre">{% for name in groups[flow] %}<option {{'selected' if name==('Обои' if flow==5 else 'Прочее')}}>{{name}}</option>{% endfor %}</select></label>{% endif %}<label>Порядок в разделе<select name="layout"><option value="">Не менять</option><option value="flat">Один каталог</option><option value="alpha">Формат и алфавит</option></select></label>{% endif %}
 </div>
 {% if flow==1 %}
 <p>Для набора игр оставьте названия из JAR. Для нескольких версий одной игры укажите общее название. Папки в ZIP можно оформить как «Жанр / Игра / 240x320.jar» и положить рядом description.txt и скриншоты.</p>

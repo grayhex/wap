@@ -26,11 +26,30 @@ const showPanel = () => {
 window.addEventListener("hashchange",showPanel);
 showPanel();
 document.querySelector("#refresh-java").onclick = () => location.reload();
-const searchBuilds = document.querySelector("#jar-query");
-searchBuilds.oninput=()=>{
-  for(const row of document.querySelectorAll(".builds label"))
-    row.hidden=!row.textContent.toLowerCase().includes(searchBuilds.value.trim().toLowerCase());
+document.querySelector("#jar-category").onchange=event=>{
+  const form=event.target.form;
+  form.elements.jg.value="";
+  form.requestSubmit();
 };
+const javaForm=document.querySelector("#java-selection");
+const whole=javaForm.elements.all_jars, currentPage=document.querySelector("#jar-page");
+const entries=[...javaForm.querySelectorAll("[name=jars]")];
+function updateSelection(){
+  const n=entries.filter(item=>item.checked).length;
+  currentPage.disabled=whole.checked;
+  currentPage.checked=n>0&&n===entries.length;
+  currentPage.indeterminate=n>0&&n<entries.length;
+  for(const item of entries)item.disabled=whole.checked;
+  javaForm.querySelector("[value=enrich]").disabled=whole.checked||!n;
+  javaForm.querySelector("[value=lookup]").disabled=(!whole.checked&&!n)||!entries.length||!javaForm.querySelector("[name=target]:checked");
+  document.querySelector("#jar-count").textContent=whole.checked?"На всех страницах":"Отмечено · "+n;
+}
+currentPage.onchange=()=>{for(const item of entries)item.checked=currentPage.checked;};
+javaForm.onchange=updateSelection;
+javaForm.onsubmit=e=>{
+  if(whole.checked&&!confirm("Искать версии для всех игр по фильтру на всех страницах?"))e.preventDefault();
+};
+updateSelection();
 const wall=document.querySelector("#wall form"), canvas=wall.querySelector("canvas"),ctx=canvas.getContext("2d");
 const original=new Image();
 let frame,sourceURL;
@@ -261,8 +280,10 @@ if(commands){
     document.querySelector("#destination").hidden=commands.value!=="move";
     document.querySelector("#replacements").hidden=!rename;
     form.elements.find.required=rename;
+    form.elements.subgroup.hidden=commands.value!=="classify";
+    form.elements.subgroup.required=commands.value==="classify";
     if(all){
-      all.disabled=!["move","replace"].includes(commands.value);
+      all.disabled=!["move","replace","classify"].includes(commands.value);
       if(all.disabled)all.checked=false;
       document.querySelector("#scope").hidden=all.disabled;
       for(const field of document.querySelectorAll('#checkpage,[form="batch"]'))field.disabled=all.checked;
@@ -278,6 +299,7 @@ if(commands){
     if(commands.value==="replace"||all?.checked){
       const what=commands.value==="replace"?
         'Заменить «'+form.elements.find.value+'» на «'+form.elements.replacement.value+'»':
+        commands.value==='classify'?'Назначить «'+form.elements.subgroup.value+'»':
         'Перенести в «'+form.elements.cat.selectedOptions[0].textContent+'»';
       if(!confirm(target+"\n"+what+"?"))event.preventDefault();
     }

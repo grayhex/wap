@@ -131,11 +131,6 @@ def logos(raw):
             [round(192 + x * 63 / 255) for x in range(256)] * 3 + list(range(256))
         )
     result["hd"] = encode(night, "png")
-    for key, image in (("x", src), ("xd", night)):
-        mobile = ImageOps.contain(image, (240, 64), Image.Resampling.LANCZOS)
-        # Binary transparency also works in older indexed PNG decoders.
-        mobile.putalpha(mobile.getchannel("A").point(lambda x: 255 if x >= 128 else 0))
-        result[key] = encode(mobile.quantize(32), "png")
     background = Image.new("RGB", src.size, "white")
     background.paste(src, mask=src.getchannel("A"))
     if alpha.getextrema() == (0, 255) and background.convert("L").getextrema()[0] > 210:

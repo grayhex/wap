@@ -37,6 +37,7 @@ import feeds
 import logos
 import midlet
 import phones
+import sections
 import studios
 import tones
 import variants
@@ -146,15 +147,18 @@ def init():
             db.execute(
                 "alter table books add column collection text not null default ''"
             )
-            old = db.execute("select value from settings where key='logo_h'").fetchone()
-            if old:
-                for key, raw in branding.logos(old[0]).items():
-                    if key in ("x", "xd"):
-                        db.execute(
-                            "update settings set value=? where key=?",
-                            (raw, "logo_" + key),
-                        )
             db.execute("pragma user_version=12")
+        if db.execute("pragma user_version").fetchone()[0] < 13:
+            db.execute(
+                "create table subcategories(cat integer references categories(id) on delete cascade,name text,primary key(cat,name))"
+            )
+            db.execute(
+                "update or ignore categories set name='Картинки' where id=5 and name='Обои'"
+            )
+            db.execute("update files set genre='Обои' where cat=5 and genre='Прочее'")
+            db.execute("create index files_subcategory on files(cat,genre)")
+            db.execute("delete from settings where key in ('logo_x','logo_xd')")
+            db.execute("pragma user_version=13")
         feeds.export(db)
 
 
@@ -180,6 +184,44 @@ def digest(s):
 FILTERS = ("c", "ext", "q", "size", "model", "letter", "sort", "genre", "p", "all")
 
 
+def switch_version(mode):
+    # Carry navigation state only. Never copy a PIN ticket to the HTML host.
+    args = {
+        k: v
+        for k, v in request.args.items()
+        if k not in ("v", "view", "s", "csrf", "grant", "pin", "pw")
+    }
+    path = request.path
+    # Mode links issue GET requests. Leave CMS filters and form state behind.
+    if (request.url_rule and "GET" not in request.url_rule.methods) or (
+        mode != "h" and path in ("/admin", "/register")
+    ):
+        path = "/"
+        args = {}
+    for field in ("genre", "from_genre"):
+        if args.get(field) and not args[field].isascii():
+            args[field] = sections.slug(args[field])
+    if mode:
+        args["v"] = mode
+    if mode == "x" and (
+        g.view
+        or phones.browser(
+            request.user_agent.string.lower(), request.headers.get("Accept", "")
+        )
+    ):
+        args["view"] = "1"
+    if g.ticket and mode in ("x", "w"):
+        args["s"] = g.ticket
+    if mode == "h":
+        args.pop("lite", None)
+    return path + ("?" + urlencode(args) if args else "")
+
+
+def default_order(section):
+    row = one("select value from settings where key=?", "sort_" + str(section))
+    return row[0] if row else "default"
+
+
 def url(path="/", **kw):
     params = {"v": g.v}
     # Preserve catalogue context even without Referer, cookies or JavaScript.
@@ -187,7 +229,12 @@ def url(path="/", **kw):
         for field in FILTERS:
             key = field if request.path == "/files" else "from_" + field
             if request.args.get(key):
-                params["from_" + field] = request.args[key][:48]
+                item = request.args[key][:48]
+                params["from_" + field] = (
+                    sections.slug(item)
+                    if field == "genre" and not item.isascii()
+                    else item
+                )
     if g.v == "x" and request.args.get("skin") in SKINS:
         params["skin"] = request.args["skin"]
     if g.v == "x" and request.args.get("font") in ("small", "medium", "large"):
@@ -239,10 +286,10 @@ def before():
     g.v = request.args.get("v")
     accept = request.headers.get("Accept", "")
     if g.v not in ("h", "x", "w"):
-        if (
-            request.endpoint in ("admin", "login", "pin", "profile")
-            or (session.get("uid") or session.get("admin"))
+        if request.endpoint in ("admin", "login", "pin", "profile") or (
+            request.method == "POST"
             and not request.args.get("s")
+            and session.get("uid")
         ):
             g.v = "h"
         else:
@@ -280,7 +327,11 @@ def before():
             abort(403)
         return redirect("https://" + os.environ["DOMAIN"] + request.full_path)
     g.ticket = ""
-    uid = session.get("uid") if g.safe and g.v == "h" else None
+    uid = (
+        session.get("uid")
+        if g.safe and (g.v == "h" or (g.v == "x" and not request.args.get("s")))
+        else None
+    )
     if g.v != "h" and request.args.get("s"):
         t = one(
             "select user from tickets where hash=? and kind='session' and expiry>?",
@@ -317,7 +368,9 @@ def before():
     if not g.admin and not g.user:
         cms.restrict(g.db)
     g.csrf = g.ticket or (
-        session.setdefault("csrf", secrets.token_urlsafe(16)) if g.v == "h" else ""
+        session.setdefault("csrf", secrets.token_urlsafe(16))
+        if g.v == "h" or g.user
+        else ""
     )
     if one("select 1 from sms_codes where expiry<=?", time.time()):
         sql("delete from sms_codes where expiry<=?", time.time())
@@ -445,6 +498,8 @@ def xml(s):
 app.jinja_env.filters["xmltext"] = xml
 app.jinja_env.globals.update(
     u=url,
+    switch_version=switch_version,
+    slug=sections.slug,
     asset=lambda path: asset(path),
     models=MODELS,
     fields={
@@ -749,6 +804,8 @@ def back_link():
         )
     if path == "/folders" and request.args.get("ext"):
         return url("/folders", c=request.args.get("c"))
+    if path == "/files" and request.args.get("genre") and request.args.get("c"):
+        return url("/files", c=request.args["c"])
     if path == "/files" and request.args.get("letter"):
         return url("/folders", c=request.args.get("c"), ext=request.args.get("ext"))
     if path == "/search" and request.args.get("by"):
@@ -766,23 +823,25 @@ def back_link():
 
 def games(cat):
     c = cat["id"]
-    genre = request.args.get("genre", "")[:40]
+    genre = sections.resolve(g.db, c, request.args.get("genre", "")[:40])
     q = request.args.get("q", "").strip()[:48]
     sort = request.args.get("sort")
     g.db.create_function("fold", 1, str.casefold)
     n = 4 if g.v == "w" else 18
     if not genre and not q and sort not in ("new", "top", "all"):
         items = sql(
-            "select genre,count(distinct fold(title)||char(0)||publisher(info)) from files where cat=? group by genre order by fold(genre)",
+            "select genre,count(distinct fold(title)||char(0)||publisher(info)) from files where cat=? group by genre order by fold(genre) limit ? offset ?",
             c,
+            n + 1,
+            offset(),
         ).fetchall()
         rows = [
-            (f"{name} [{count}]", url("/files", c=c, genre=name))
-            for name, count in items[offset() : offset() + n]
+            (f"{name} [{count}]", url("/files", c=c, genre=sections.slug(name)))
+            for name, count in items[:n]
         ]
         return page(
             cat["name"],
-            more(rows, items[offset() :], n, {"c": c}),
+            more(rows, items, n, {"c": c}),
             form=("Найти", [("q", "Название игры")], "/files"),
             game_cat=c,
             limit=48,
@@ -794,7 +853,7 @@ def games(cat):
             back=url("/files"),
         )
     order = {"top": "sum(downloads) desc", "new": "max(id) desc"}.get(
-        sort, "fold(title)"
+        sort if sort in ("new", "top") else default_order(c), "fold(title)"
     )
     items = sql(
         f"""select min(id),title,count(*),max(case when preview then id end) from files where cat=? and (?='' or genre=?) and instr(fold(title),?) group by genre,fold(title),publisher(info) order by {order},min(id) limit ? offset ?""",
@@ -808,7 +867,12 @@ def games(cat):
     rows = [(f"{t} [{count}]", url("/f/" + str(i))) for i, t, count, _ in items[:n]]
     return page(
         genre or cat["name"],
-        more(rows, items, n, {"c": c, "genre": genre, "q": q, "sort": sort or "all"}),
+        more(
+            rows,
+            items,
+            n,
+            {"c": c, "genre": sections.slug(genre), "q": q, "sort": sort or "all"},
+        ),
         "" if items else "Не найдено",
         fixed=True,
         thumbs={
@@ -879,7 +943,7 @@ def game_detail(f):
             f,
             versions,
             next((v["body"] for v in versions if v["body"]), ""),
-            url("/files", c=f["cat"], genre=f["genre"]),
+            url("/files", c=f["cat"], genre=sections.slug(f["genre"])),
             images,
             pos,
         )
@@ -910,7 +974,7 @@ def game_detail(f):
         file=None if images else f,
         photos=images,
         shot=pos,
-        back=url("/files", c=f["cat"], genre=f["genre"]),
+        back=url("/files", c=f["cat"], genre=sections.slug(f["genre"])),
     )
 
 
@@ -1353,6 +1417,7 @@ def folders():
 
 @app.get("/files")
 def files():
+    g.db.create_function("fold", 1, str.casefold)
     args = {
         k: request.args[k].strip()[:48]
         for k in ("q", "c", "model", "size", "ext", "letter", "sort")
@@ -1388,6 +1453,35 @@ def files():
         ):
             return games(cat)
         if (
+            (
+                cat["id"] in (2, 5)
+                or one("select 1 from subcategories where cat=?", cat["id"])
+            )
+            and set(args) == {"c"}
+            and "all" not in request.args
+            and not request.args.get("genre")
+        ):
+            n = 5 if g.v == "w" else 18
+            groups = sql(
+                "select genre,count(*) from files where cat=? group by genre order by fold(genre) limit ? offset ?",
+                cat["id"],
+                n + 1,
+                offset(),
+            ).fetchall()
+            rows = [
+                (
+                    f"{name} [{count}]",
+                    url("/files", c=cat["id"], genre=sections.slug(name)),
+                )
+                for name, count in groups[:n]
+            ]
+            rows.append(("Все файлы", url("/files", c=cat["id"], all=1)))
+            return page(
+                cat["name"], more(rows, groups, n, {"c": cat["id"]}), back=url("/files")
+            )
+        if request.args.get("genre"):
+            args["genre"] = request.args["genre"][:40]
+        if (
             cat["layout"] == "alpha"
             and set(args) == {"c"}
             and "all" not in request.args
@@ -1403,7 +1497,11 @@ def files():
     for k, v in args.items():
         if k == "sort":
             continue
-        if k == "letter":
+        if k == "genre":
+            cond.append("genre=?")
+            vals.append(sections.resolve(g.db, args["c"], v))
+            args[k] = sections.slug(vals[-1])
+        elif k == "letter":
             cond.append("initial(title)=?")
             vals.append(v.upper())
         elif k in ["q", "model"]:
@@ -1418,7 +1516,11 @@ def files():
             vals.append(v.lower().replace("х", "x").replace("×", "x"))
     g.db.create_function("fold", 1, str.casefold)
     n = 4 if g.v == "w" else 12
-    ordering = "(size='72x14'), id desc"
+    ordering = {
+        "title": "fold(title),id",
+        "top": "downloads desc,id desc",
+        "new": "id desc",
+    }.get(default_order(args.get("c", 0)), "(size='72x14'), id desc")
     if "letter" in args:
         ordering = "fold(title),id"
     elif args.get("sort") == "new":
@@ -1438,8 +1540,10 @@ def files():
     ).fetchall()
     title = next((c["name"] for c in cats if str(c["id"]) == args.get("c")), "Загрузки")
     title = {"top": "Чаще скачивают", "new": "Новые файлы"}.get(args.get("sort"), title)
+    if "genre" in args:
+        title = sections.resolve(g.db, args["c"], args["genre"])
     folder_url = None
-    if "c" in args and cat["layout"] != "flat":
+    if "c" in args and cat["layout"] != "flat" and "genre" not in args:
         folder_url = url("/folders", c=args["c"], ext=args.get("ext", ""))
         if "letter" in args:
             title += " / " + args.get("ext", "").upper() + " / " + args["letter"]
@@ -1646,9 +1750,9 @@ def read(i):
 def brand_image(name):
     version = {
         "hd.png": "hd",
-        "xd.png": "xd",
+        "xd.png": "hd",
         "h.png": "h",
-        "x.png": "x",
+        "x.png": "h",
         "w.wbmp": "w",
     }.get(name)
     if not version:
@@ -2328,7 +2432,14 @@ def library():
         )[0]
     else:
         total = one("select count(*) from books" + where, *values)[0]
-        order = "book_sort(title),book_sort(author),id" if params else "id desc"
+        order = {
+            "author": "book_sort(author),book_sort(title),id",
+            "title": "book_sort(title),book_sort(author),id",
+            "new": "id desc",
+        }.get(
+            default_order("books"),
+            "book_sort(title),book_sort(author),id" if params else "id desc",
+        )
         items = sql(
             "select id,title,author from books"
             + where
@@ -2508,11 +2619,44 @@ def admin():
     where = " from files where (?=0 or cat=?) and instr(fold(title||' '||variant),?)"
     fx = request.args.get("fx", "")[:8]
     where += " and (?='' or ext=?)"
-    args = (fc, fc, fq.casefold(), fx, fx)
+    fg = request.args.get("fg", "").strip()[:40]
+    where += " and (?='' or genre=?)"
+    args = (fc, fc, fq.casefold(), fx, fx, fg, fg)
+    jc = request.args.get("jc", 1, int)
+    jg = request.args.get("jg", "")[:40]
+    jq = request.args.get("jq", "").strip()[:48]
+    jp = min(10000000, max(0, request.args.get("jp", 0, int)))
+    rp = max(0, request.args.get("rp", 0, int))
+    jar_where = """ from files where ext='jar' and (?=0 or cat=?) and (?='' or genre=?)
+        and instr(fold(title||' '||info||' '||variant),?)"""
+    jar_args = (jc, jc, jg, jg, jq.casefold())
     g.db.create_function("fold", 1, str.casefold)
     if request.method == "POST":
         op = value("op")
         i = request.form.get("id", type=int)
+        if op == "sorting":
+            for section, choices in [
+                (c["id"], sections.SORTS) for c in categories()
+            ] + [("books", sections.BOOK_SORTS)]:
+                key = "sort_" + str(section)
+                if key in request.form:
+                    order = value(key, 12)
+                    if order not in choices:
+                        abort(400)
+                    sql("insert or replace into settings values(?,?)", key, order)
+            return redirect("/admin#categories", 303)
+        if op == "subcategory":
+            need("select id from categories where id=?", i)
+            name = value("name", 40)
+            old = request.form.get("old", "").strip()
+            if old:
+                sql("update files set genre=? where cat=? and genre=?", name, i, old)
+                sql("delete from subcategories where cat=? and name=?", i, old)
+            sql("insert or ignore into subcategories values(?,?)", i, name)
+            return redirect("/admin#categories", 303)
+        if op == "start_index":
+            variants.prepare()
+            return redirect("/admin#java", 303)
         if op == "rejar":
             variants.load_rejar(g.db, request.files.get("index"))
             return redirect("/admin#java", 303)
@@ -2586,12 +2730,36 @@ def admin():
         if op in ("wall", "tone"):
             return studios.process(g.db, op)
         if op == "lookup":
-            selected = request.form.getlist("jars", type=int)
+            targets = request.form.getlist("target")
+            if not targets or not set(targets) <= set(variants.TARGETS):
+                abort(400, "Отметьте разрешения")
+            query = "select min(id)" + jar_where
+            params = list(jar_args)
+            if not request.form.get("all_jars"):
+                selected = request.form.getlist("jars", type=int)
+                if not 1 <= len(selected) <= 50:
+                    abort(400, "Выберите игры")
+                query += " and id in (" + ",".join("?" for _ in selected) + ")"
+                params.extend(selected)
+            selected = sql(
+                query + " group by cat,genre,title,publisher(info)", *params
+            ).fetchall()
             if not selected:
-                abort(400, "Выберите игру")
-            for key in selected:
-                variants.enqueue(g.db, key, request.form.getlist("target"))
-            return redirect("/admin#java", 303)
+                abort(400, "В выборке нет игр")
+            added = sum(variants.enqueue(g.db, row[0], targets) for row in selected)
+            return redirect(
+                url(
+                    "/admin",
+                    jc=jc,
+                    jg=jg,
+                    jq=jq,
+                    jp=jp,
+                    added=added,
+                    processed=len(selected),
+                )
+                + "#java",
+                303,
+            )
         elif op == "dismiss":
             variants.dismiss(i)
             return redirect("/admin#java", 303)
@@ -2647,7 +2815,11 @@ def admin():
             ids = request.form.getlist("selected", type=int) if op == "batch" else [i]
             command = value("command") if op == "batch" else op
             if op == "batch" and request.form.get("all_filtered"):
-                if not (fc or fx or fq) or command not in ("move", "replace"):
+                if not (fc or fx or fq or fg) or command not in (
+                    "move",
+                    "replace",
+                    "classify",
+                ):
                     abort(400, "Уточните фильтр")
                 sql("begin immediate")
                 ids = [r[0] for r in sql("select id" + where, *args)]
@@ -2675,6 +2847,12 @@ def admin():
                             "Замена даёт пустое или слишком длинное название. Ничего не изменено.",
                         )
                     sql("update files set title=? where id=?", title, key)
+                elif command == "classify":
+                    sql(
+                        "update files set genre=? where id=?",
+                        value("subgroup", 40),
+                        key,
+                    )
                 elif command == "unpublish":
                     sql("delete from files where id=?", key)
                     sql("delete from favorites where kind='file' and target=?", key)
@@ -2727,7 +2905,8 @@ def admin():
                     p=offset(),
                     fc=request.args.get("fc", ""),
                     fq=request.args.get("fq", "")[:48],
-                    fx=request.args.get("fx", "")[:8],
+                    fx=fx,
+                    fg=fg,
                 )
                 + "#manager",
                 303,
@@ -2772,7 +2951,7 @@ def admin():
                     "select min(id) from files where id>? and ext='jar' group by cat,title,genre,publisher(info)",
                     previous,
                 ):
-                    variants.enqueue(g.db, row[0], variants.SCREENS[1:5])
+                    variants.enqueue(g.db, row[0], variants.TARGETS)
         elif op == "theme":
             skin = value("skin")
             if skin not in SKINS:
@@ -2917,10 +3096,37 @@ def admin():
         ),
         sizes=studios.SIZES,
         formats=tones.FORMATS,
-        targets=variants.SCREENS,
-        archive=variants.state(g.db),
+        targets=variants.TARGETS,
+        fg=fg,
+        groups=sections.options(g.db, categories()),
+        branches=sql(
+            "select cat,genre,count(*) n from files group by cat,genre order by fold(genre)"
+        ).fetchall(),
+        sorts=sections.SORTS,
+        book_sorts=sections.BOOK_SORTS,
+        orders={
+            k: v
+            for k, v in sql("select key,value from settings where key glob 'sort_*'")
+        },
+        jc=jc,
+        jar_groups=sql(
+            "select genre,count(*) n from files where ext='jar' and (?=0 or cat=?) group by genre order by fold(genre)",
+            jc,
+            jc,
+        ).fetchall(),
+        jg=jg,
+        jq=jq,
+        jp=jp,
+        jar_count=one("select count(*)" + jar_where, *jar_args)[0],
+        preparing=(variants.SPOOL / "prepare").exists(),
+        archive=variants.state(g.db, rp),
+        rp=rp,
         jars=sql(
-            "select id,title,info,size,variant from files where ext='jar' order by title"
+            "select id,title,info,size,variant,genre,preview,cat,ext"
+            + jar_where
+            + " order by fold(title),id limit 50 offset ?",
+            *jar_args,
+            jp,
         ),
         tree=sql(
             "select cat,ext,count(*) n from files group by cat,ext order by ext"

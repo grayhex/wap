@@ -8,6 +8,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
 import zipfile
@@ -22,6 +23,7 @@ from catalog import ROOT, add, compatible_models, inspect, metadata
 SPOOL = Path(os.environ.get("GAME_QUEUE", ROOT / "queue"))
 CACHE = Path(os.environ.get("GAME_CACHE", "/index"))
 SOURCE = "https://raw.githubusercontent.com/toca-1/new-j2me-software-archive-search/d0775dcca7061a5e64584f03ae18b21a3ca3546f/data"
+TARGETS = ("128x160", "176x220", "240x320")
 SCREENS = (
     "96x65",
     "128x128",
@@ -303,12 +305,12 @@ def enqueue(db, i, targets):
         )
     }
     if not set(targets) - known:
-        return
+        return 0
     SPOOL.mkdir(parents=True, exist_ok=True)
     folder = SPOOL / str(i)
     folder.mkdir(exist_ok=True)
     if (folder / "request").exists():
-        return
+        return 0
     write(
         folder / "request",
         {
@@ -319,6 +321,13 @@ def enqueue(db, i, targets):
             "targets": sorted(set(targets) - known),
         },
     )
+    return 1
+
+
+def prepare():
+    if not index_ready():
+        SPOOL.mkdir(parents=True, exist_ok=True)
+        (SPOOL / "prepare").touch()
 
 
 def index():
@@ -470,15 +479,36 @@ def publish(db, i, sha):
     return result
 
 
-def state(db):
+def heartbeat():
+    # The worker may be inside a long download or index build.
+    while True:
+        (SPOOL / "worker").touch()
+        time.sleep(20)
+
+
+def worker_online():
+    try:
+        return time.time() - (SPOOL / "worker").stat().st_mtime < 65
+    except FileNotFoundError:
+        return False
+
+
+def state(db, offset=0):
     status = SPOOL / "status"
     items = []
+    pending = []
+    finished = []
     if SPOOL.is_dir():
-        for folder in sorted(
-            (p for p in SPOOL.iterdir() if p.name.isdigit()),
-            key=lambda p: int(p.name),
-            reverse=True,
-        ):
+        for folder in SPOOL.iterdir():
+            if folder.name.isdigit():
+                if (folder / "request").exists():
+                    pending.append(folder)
+                elif (folder / "result").exists():
+                    finished.append(folder)
+        ordered = sorted(finished, key=lambda p: int(p.name), reverse=True) + sorted(
+            pending
+        )
+        for folder in ordered[offset : offset + 20]:
             try:
                 if (folder / "request").exists():
                     items.append(
@@ -500,19 +530,26 @@ def state(db):
                     items.append(row)
             except FileNotFoundError:
                 continue
-    return (
-        json.loads(status.read_text())
+    return {
+        "status": json.loads(status.read_text())
         if status.exists()
-        else "Для запуска очереди включите профиль archive. Первый запрос соберёт индекс"
-    ), items
+        else "Ожидаем запуск обработчика archive",
+        "online": worker_online(),
+        "rows": items,
+        "pending": len(pending),
+        "total": len(finished) + len(pending),
+    }
 
 
 if __name__ == "__main__":
+    SPOOL.mkdir(parents=True, exist_ok=True)
+    threading.Thread(target=heartbeat, daemon=True).start()
     while True:
         try:
             requests = sorted(SPOOL.glob("*/request"))
-            if requests:
+            if requests or (SPOOL / "prepare").exists():
                 db = index()
+                (SPOOL / "prepare").unlink(missing_ok=True)
                 try:
                     for path in requests:
                         run_job(path.parent, json.loads(path.read_text()), db)
