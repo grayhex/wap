@@ -661,3 +661,28 @@ html.gray {
 .admin .manage summary { color: var(--link); }
 .admin #batch { background: var(--strip); padding: 10px; }
 .admin :is(input,select,textarea) { max-width: 100%; }
+.single .portrait {
+  display:flow-root;
+  text-align:left;
+  padding:10px;
+  line-height:1.55;
+  background:var(--strip);
+  border-bottom:1px solid var(--line);
+}
+.single .portrait>a {float:left;padding:3px;margin:0 12px 4px 0}
+.portrait img {width:clamp(72px,22vw,140px);height:auto;margin:0}
+.single .profile-editor {max-width:32em;text-align:left;padding:0 10px}
+.profile-editor input[type=checkbox]{display:inline;width:auto}
+#chat-feed .quick {text-align:center}
+#chat-feed .shortcuts {line-height:1.65}
+.utterance {text-align:left;background:var(--row);border-bottom:1px dotted var(--line);padding:7px 10px;display:flow-root}
+.utterance img {float:left;margin:2px 9px 0 0}
+.utterance time {float:right;color:var(--muted);font-size:.76em;margin:2px 0 0 4px}
+.utterance small {color:var(--muted)}
+.single .send-chat {max-width:40em;padding:0 10px;text-align:left;grid-template-columns:minmax(0,1fr) auto;align-items:end}
+.send-chat button,.send-chat input {min-height:34px}
+.send-chat button {background:var(--bar);color:white;border:1px solid var(--deep)}
+.chat-count {font-weight:bold}
+
+#chat-feed .conversation {margin:0;max-height:52vh;overflow-y:auto}
+#chat-feed .shortcuts a {white-space:nowrap}

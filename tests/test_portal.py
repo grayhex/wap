@@ -16,6 +16,173 @@ from app import app, connect, init
 
 
 class Portal(unittest.TestCase):
+    def test_chat_cms_and_ban_expiry(self):
+        self.admin()
+        admin = self.client
+        self.client = app.test_client()
+        self.register()
+        self.client.get("/")
+        self.assertEqual(
+            self.send(
+                admin, "/admin", op="chat_room", id=0, name="Тестовая", topic="Музыка"
+            ).status_code,
+            303,
+        )
+        with connect() as db:
+            rid = db.execute(
+                "select id from chat_rooms where name='Тестовая'"
+            ).fetchone()[0]
+        self.assertIn("Музыка", self.client.get(f"/chat/{rid}").text)
+        self.send(admin, "/admin", op="chat_close", id=rid)
+        self.assertEqual(self.post(f"/chat/{rid}", msg="нет").status_code, 403)
+        self.send(admin, "/admin", op="chat_close", id=rid)
+        self.send(
+            admin, "/admin", op="chat_ban", id=rid, uid=1, reason="Тест", minutes=15
+        )
+        self.assertEqual(self.post(f"/chat/{rid}/join").status_code, 403)
+        with connect() as db:
+            db.execute("update chat_bans set expiry=1 where rid=?", (rid,))
+        self.assertEqual(self.post(f"/chat/{rid}/join").status_code, 303)
+        self.assertEqual(
+            self.client.get("/chat/counts").json,
+            {"name": "Тестовая", "new": 0, "mail": 0},
+        )
+        self.assertEqual(app.test_client().get("/chat/counts").status_code, 403)
+        self.post(f"/chat/{rid}/leave")
+        with connect() as db:
+            db.execute("delete from chat_bans where rid=?", (rid,))
+            db.execute("delete from chat_rooms where id=?", (rid,))
+
+    def second_user(self):
+        other = app.test_client()
+        other.get("/register")
+        with other.session_transaction() as session:
+            token = session["csrf"]
+        self.assertEqual(
+            other.post(
+                "/register", data={"csrf": token, "name": "Сосед", "pw": "abcdefgh"}
+            ).status_code,
+            303,
+        )
+        other.get("/")
+        return other
+
+    def send(self, client, path, **data):
+        with client.session_transaction() as session:
+            data["csrf"] = session["csrf"]
+        return client.post(path, data=data)
+
+    def test_chat_counters_and_history(self):
+        self.register()
+        self.client.get("/")
+        other = self.second_user()
+        self.assertEqual(self.post("/chat/2/join").status_code, 303)
+        self.send(other, "/chat/3", msg="Другая комната")
+        self.send(other, "/mail/1", msg="Секрет")
+        for i in range(8):
+            self.assertEqual(
+                self.send(other, "/chat/2", msg=f"Реплика{i}").status_code, 303
+            )
+        self.post("/chat/2", msg="Мой текст")
+        for path in ("/", "/account", "/chat/rooms", "/chat/3"):
+            html = self.client.get(path).text
+            self.assertIn("Чат +8", html)
+            self.assertIn("Письма +1", html)
+        self.assertIn("Сосед", self.client.get("/chat/2/who").text)
+        pin = re.search("[0-9]{8}", self.post("/pin").text)[0]
+        phone = app.test_client()
+        token = re.search(
+            r"s=([A-Za-z0-9_-]{22})", phone.post("/login?v=w", data={"pin": pin}).text
+        )[1]
+        wml = phone.get("/chat?v=w&s=" + token)
+        ET.fromstring(wml.data)
+        self.assertIn("Реплика0", wml.text)
+        self.assertIn("Чат +7", wml.text)
+        self.assertLess(len(wml.data), 1400)
+        x = phone.get("/chat?v=x&s=" + token)
+        ET.fromstring(x.data)
+        self.assertLess(x.text.index("Реплика1"), x.text.index("Реплика6"))
+        self.assertIn("Чат +1", x.text)
+        self.assertIn("Реплика7", self.client.get("/chat").text)
+        self.assertIn("Письма +1", self.client.get("/").text)
+        self.assertIn("Чат +0", self.client.get("/").text)
+        self.post("/chat/2/leave")
+        self.assertNotIn("Чат +", self.client.get("/").text)
+
+    def test_chat_moderation(self):
+        self.register()
+        self.client.get("/")
+        other = self.second_user()
+        admin = app.test_client()
+        admin.get("/admin")
+        self.send(admin, "/admin", pw="not-a-real-password")
+        admin.get("/admin")
+        self.assertEqual(
+            self.send(admin, "/admin", op="chat_promote", id=2, uid=1).status_code, 303
+        )
+        self.send(other, "/chat/2", msg="Флуд")
+        with connect() as db:
+            pid = db.execute("select max(id) from posts").fetchone()[0]
+        path = f"/chat/2/post/{pid}"
+        self.assertEqual(self.send(other, path).status_code, 403)
+        self.assertEqual(self.post(f"/chat/1/post/{pid}").status_code, 403)
+        self.assertEqual(
+            self.post("/chat/1/sanction/2/15", reason="Флуд").status_code, 403
+        )
+        self.assertEqual(
+            self.post("/chat/2/sanction/2/15", reason="Флуд").status_code, 303
+        )
+        self.assertIn("Бан", other.get("/chat/2").text)
+        self.assertEqual(self.send(other, "/chat/2", msg="Обход").status_code, 403)
+        self.assertEqual(self.send(other, "/chat/2/join").status_code, 403)
+        self.assertEqual(self.send(other, "/chat/1", msg="Разрешено").status_code, 303)
+        self.assertEqual(self.post(path).status_code, 303)
+        self.assertNotIn("Флуд", self.client.get("/chat/2").text)
+        self.assertIn("Сосед", self.client.get("/chat/2/bans").text)
+        self.assertEqual(self.post("/chat/2/sanction/2/lift").status_code, 303)
+        self.assertEqual(self.send(other, "/chat/2", msg="Связь").status_code, 303)
+        self.send(admin, "/admin", op="chat_demote", id=2, uid=1)
+        self.assertEqual(
+            self.post("/chat/2/sanction/2/15", reason="Флуд").status_code, 403
+        )
+
+    def test_profile_photos_and_fields(self):
+        self.register()
+        self.client.get("/")
+        self.assertEqual(
+            self.post(
+                "/profile",
+                realname="Тест",
+                city="Омск",
+                interests="MIDP",
+                status="На связи",
+                photo=(io.BytesIO(Path("seed/fog.jpg").read_bytes()), "portrait.jpg"),
+            ).status_code,
+            303,
+        )
+        guest = app.test_client()
+        for version in "hxw":
+            r = guest.get("/card/1?v=" + version)
+            self.assertIn("Омск", r.text)
+            self.assertIn("На связи", r.text)
+            self.assertIn("/avatar/1/", r.text)
+            if version != "h":
+                ET.fromstring(r.data)
+            self.assertNotIn(
+                "/avatar/1/", guest.get(f"/card/1?lite=1&v={version}").text
+            )
+        self.assertEqual(
+            guest.get("/avatar/1/small.wbmp").data[:4], bytes([0, 0, 48, 48])
+        )
+        self.assertIn("Тестер", guest.get("/people?q=тЕс").text)
+        self.assertEqual(
+            self.post("/profile", photo=(io.BytesIO(b"bad"), "bad.jpg")).status_code,
+            400,
+        )
+        self.assertEqual(guest.get("/avatar/1/face.jpg").status_code, 200)
+        self.post("/profile", clear_photo=1)
+        self.assertEqual(guest.get("/avatar/1/face.jpg").status_code, 404)
+
     def test_brand_upload(self):
         self.admin()
         for logo in ("club-logo", "club-night"):

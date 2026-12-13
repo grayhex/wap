@@ -59,23 +59,51 @@ if (drop) {
   };
 }
 const feed = document.querySelector("#chat-feed");
-if (feed && !new URLSearchParams(location.search).has("p")) {
+const mailCount = document.querySelector(".mail-count");
+const chatCount = document.querySelector(".chat-count");
+function latestMessages() {
+  const log = feed?.querySelector(".conversation");
+  if (log && feed.dataset.live === "1") log.scrollTop = log.scrollHeight;
+}
+latestMessages();
+if (feed || chatCount) {
+  let pending = false;
   setInterval(async () => {
-    if (document.hidden || feed.contains(document.activeElement)) return;
+    if (pending || document.hidden || feed?.contains(document.activeElement)) return;
+    pending = true;
     try {
-      const response = await fetch(location.href);
-      if (!response.ok) return;
-      const doc = new DOMParser().parseFromString(
-        await response.text(),
-        "text/html",
-      );
-      const fresh = doc.querySelector("#chat-feed");
-      if (fresh && fresh.textContent !== feed.textContent)
-        feed.replaceChildren(...fresh.childNodes);
+      if (feed?.dataset.live === "1") {
+        const log = feed.querySelector(".conversation");
+        // Do not jump to the bottom while the reader is browsing older messages.
+        if (log && log.scrollHeight - log.clientHeight - log.scrollTop > 12) return;
+        const response = await fetch(location.pathname);
+        if (!response.ok || document.hidden) return;
+        const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+        const fresh = doc.querySelector("#chat-feed");
+        if (!fresh) return;
+        feed.dataset.live = fresh.dataset.live;
+        if (fresh.innerHTML !== feed.innerHTML) {
+          feed.replaceChildren(...fresh.childNodes);
+          latestMessages();
+        }
+        for (const selector of [".mail-count", ".chat-count"]) {
+          const badge = document.querySelector(selector);
+          const updated = doc.querySelector(selector);
+          if (badge && updated) badge.textContent = updated.textContent;
+        }
+      } else if (chatCount) {
+        const response = await fetch("/chat/counts");
+        if (!response.ok) return;
+        const counts = await response.json();
+        mailCount.textContent = "Письма +" + counts.mail;
+        chatCount.textContent = counts.name ? "Чат +" + counts.new + " · " + counts.name : "Чат";
+      }
     } catch {
-      /* The manual refresh link remains available offline. */
+      // Manual refresh remains available on intermittent connections.
+    } finally {
+      pending = false;
     }
-  }, 15000);
+  }, feed ? 15000 : 30000);
 }
 const batch = document.querySelector("#batch");
 if (batch) {

@@ -20,7 +20,7 @@
 <small>Инструменты</small>
 {{navitem('java','Java · сборки','M3 8h15v6q0 6-6 6H9q-6 0-6-6zM18 10h3v5h-3M7 2v3m5-3v3')}}{{navitem('wall','Студия обоев','M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M15 8h1')}}{{navitem('tone','Студия мелодий','M9 17V6L21 3V15M9 17a3 3 0 1 1-6 0a3 3 0 0 1 6 0M21 15a3 3 0 1 1-6 0a3 3 0 0 1 6 0')}}
 <small>Сайт</small>
-{{navitem('channels','Ленты','M4 4Q20 4 20 20M4 11Q13 11 13 20M4 19h1v1H4z')}}{{navitem('theme-panel','Оформление','M12 2a10 10 0 1 0 0 20q4 0 2-4t4-4q6 0 3-6Q18 2 12 2M7 10h1M11 6h1M16 8h1M7 15h1')}}{{navitem('members','Пользователи','M15 8a4 4 0 1 1-8 0a4 4 0 0 1 8 0M3 21a8 7 0 0 1 16 0M18 4q6 4 0 8')}}{{navitem('moderation','Модерация','M12 2L3 6v6q1 7 9 10 8-3 9-10V6zM8 12l3 3 5-6')}}
+{{navitem('channels','Ленты','M4 4Q20 4 20 20M4 11Q13 11 13 20M4 19h1v1H4z')}}{{navitem('theme-panel','Оформление','M12 2a10 10 0 1 0 0 20q4 0 2-4t4-4q6 0 3-6Q18 2 12 2M7 10h1M11 6h1M16 8h1M7 15h1')}}{{navitem('rooms','Комнаты чата','M3 4h18v13H9l-5 4v-4H3zM7 9h10M7 12h6')}}{{navitem('members','Пользователи','M15 8a4 4 0 1 1-8 0a4 4 0 0 1 8 0M3 21a8 7 0 0 1 16 0M18 4q6 4 0 8')}}{{navitem('moderation','Модерация','M12 2L3 6v6q1 7 9 10 8-3 9-10V6zM8 12l3 3 5-6')}}
 </nav>
 {% if results %}<details open><summary>Отчёт · {{results|length}}</summary>
 <div class="report">{% for r in results %}<div>{{r}}</div>{% endfor %}</div></details>{% endif %}
@@ -108,8 +108,10 @@
 <label>Экран<input name="size" value="{{f.size}}" placeholder="240x320"></label><label>Версия или модель<input name="variant" maxlength="60" value="{{f.variant}}"></label>
 {{pictures(true)}}{% endif %}<button>Сохранить</button></form>
 {{quick('unpublish',f.id,'Удалить с диска')}}</details></article>{% endfor %}</details>
-<details id="members"><summary>Пользователи · {{stats.users}}</summary>{% for m in members %}<div>{{m.name}}{{quick('block',m.id,'Разблокировать' if m.blocked else 'Заблокировать')}}</div>{% else %}Нет участников{% endfor %}</details>
-<details id="moderation"><summary>Модерация · {{stats.posts}}</summary>{% for p in posts %}<div>{{p.room}} · {{p.name}} — {{p.text}}{{quick('remove',p.id,'Удалить')}}</div>{% else %}Нет сообщений{% endfor %}</details>
+{% include 'admin-rooms.html' %}<details id="members"><summary>Пользователи · {{stats.users}}</summary>{% for m in members %}<div>{{m.name}} · №{{m.id}}{% if m.photo %}<img src="/avatar/{{m.id}}/small.jpg" alt="Фото">{{quick('remove_avatar',m.id,'Удалить фото')}}{% endif %}{{quick('block',m.id,'Разблокировать' if m.blocked else 'Заблокировать')}}</div>{% else %}Нет участников{% endfor %}</details>
+<details id="moderation"><summary>Модерация · {{stats.posts}}</summary>{% for p in posts %}<div>{{p.room}} · {{p.name}} — {{p.text}}{{quick('remove',p.id,'Удалить')}}</div>{% else %}Нет сообщений{% endfor %}
+{% if moderation_page %}<a href="{{u('/admin',mp=[0,moderation_page-40]|max)}}#moderation">← Новее</a>{% endif %}
+{% if moderation_page+40<stats.posts %}<a href="{{u('/admin',mp=moderation_page+40)}}#moderation">Старее →</a>{% endif %}</details>
 <details id="editor"><summary>Главная, меню и журнал · {{stats.articles}}</summary>
 <h3>Погода на главной</h3>
 <form method="post">{{action('city')}}<select name="city">{% for name in cities %}<option {{'selected' if city and city[0]==name}}>{{name}}</option>{% endfor %}</select><button>Сохранить</button></form>

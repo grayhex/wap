@@ -15,7 +15,7 @@ div{line-height:17px}span{color:#{{muted}}}img{border:0;vertical-align:middle}in
 .bar{background:#{{bar}}{% if graphics %} url(/static/{{'club' if g.skin=='red' else g.skin}}.png?r=2) repeat-x;padding-left:5px{% endif %};color:white;padding-top:0;padding-bottom:0;line-height:23px;font-size:small;font-weight:bold}
 .sub{background:#{{bar}}{% if graphics %} url(/static/{{'cherry' if g.skin=='red' else g.skin}}.png?r=2) repeat-x{% endif %};text-align:center;color:white;padding:2px;border-top:2px solid #{{bg}};border-bottom:2px solid #{{bg}}}
 .logo{background:transparent;text-align:center;padding:4px 0;font-weight:bold}{% if g.skin=="dark" %}a{text-decoration:underline}.sub a{text-decoration:none}a:focus,a:active{color:#111;background:white}{% endif %}.sub a{color:white}
-.picture{text-align:center;background:#{{tint}};padding:3px 0}.line{border-bottom:1px dotted #{{line}}}
+.portrait{background:#{{tint}};padding:3px}.portrait img{float:left;margin-right:4px}.picture{text-align:center;background:#{{tint}};padding:3px 0}.line{border-bottom:1px dotted #{{line}}}
 .quick{background:#{{tint}};text-align:center;line-height:15px;padding:2px 0}
 .sky{background:#{{tint}}{% if graphics and g.skin=='red' %} url(/static/mist.png) repeat-x{% endif %};border-bottom:1px solid #{{line}};padding:2px 0}
 .club{padding:3px 0{% if graphics and g.skin=='red' %};background:#{{bg}} url(/static/corner.png) no-repeat right top{% endif %}}
@@ -27,8 +27,11 @@ div{line-height:17px}span{color:#{{muted}}}img{border:0;vertical-align:middle}in
 {% if graphics and file and file.preview %}<p class="picture"><img {% if file.ext!='wbmp' %}width="144" {% endif %}src="{{asset('/preview/'~file.id)}}" alt="Фото"/></p>{% endif %}
 {% if generated %}<p><img src="{{generated}}" alt="Готово"/></p>{% endif %}
 {% if mono %}<p><img src="{{asset('/d/'~mono~'.wbmp')}}" alt="WBMP"/></p>{% endif %}
+{% include 'portrait.html' %}
 {% if note %}<p>{{note|xmltext}}</p>{% endif %}
-{% if form %}<form action="{{u(form[2])}}" method="{{'get' if form[2] in ('/files','/books') else 'post'}}"><p>
+{% if chat_path %}<p class="quick"><a href="{{u('/chat/rooms')}}">Комнаты</a> · <a href="{{u(chat_path)}}">Обновить</a></p>
+{% for p in chat_posts %}<div class="line">{% if p.photo and graphics %}<img src="/avatar/{{p.author}}/small.jpg" width="22" height="22" alt=""/> {% endif %}<span>{{p.created[11:16]}}</span> <a href="{{u('/user/'~p.author)}}"><b>{{p.name|xmltext}}</b></a>{{'*' if p.ismod}}: {{p.text|xmltext}}{% if chat_mod %} <a href="{{u(chat_path~'/post/'~p.id)}}">[мод.]</a>{% endif %}</div>{% else %}<p>В комнате пока тихо.</p>{% endfor %}{% endif %}
+{% if form %}<form action="{{u(form[2])}}" method="{{'get' if form[2] in ('/files','/books','/people') else 'post'}}"><p>
 {% if game_cat %}<input type="hidden" name="c" value="{{game_cat}}"/>{% endif %}<input type="hidden" name="v" value="x"/>{% if request.args.skin in skins %}<input type="hidden" name="skin" value="{{g.skin}}"/>{% endif %}{% if not graphics %}<input type="hidden" name="lite" value="1"/>{% endif %}{% if request.args.view=='1' %}<input type="hidden" name="view" value="1"/>{% endif %}
 {% if g.ticket %}<input type="hidden" name="s" value="{{g.ticket}}"/><input type="hidden" name="csrf" value="{{g.ticket}}"/>{% endif %}
 {% for k,l in form[1] %}{{l}}<br/><input name="{{k}}" type="text" size="11" maxlength="{{limit or 120}}"/>{% if form[2]!='/books' %}<br/>{% endif %}{% endfor %}
@@ -39,7 +42,7 @@ div{line-height:17px}span{color:#{{muted}}}img{border:0;vertical-align:middle}in
 <div class="line">{% if graphics and request.path=='/books' and not alphabet %}<img src="/static/reader.png" alt=""/> {% elif graphics and icons and loop.index<=icons|length %}<img src="/static/i{{icons[loop.index0]}}.png?r=2" alt=""/> {% elif graphics and thumbs and href in thumbs %}<img src="{{asset('/preview/'~thumbs[href])}}" width="32" alt=""/> {% else %}· {% endif %}<a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{{label|xmltext}}</a></div>
 {% endfor %}
 {% endif %}
-<p class="sub">{% if not home %}<a href="{{back}}">« Назад</a> · <a accesskey="0" href="{{u()}}">Главная</a> · {% endif %}{% if g.user %}<a href="{{u('/account')}}">Кабинет +{{g.unread}}</a>{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}</p>
+<p class="sub">{% if not home %}<a href="{{back}}">« Назад</a> · <a accesskey="0" href="{{u()}}">Главная</a> · {% endif %}{% if g.user %}<a href="{{u('/account')}}">Кабинет</a> · <a href="{{u('/mail')}}">ЛС +{{g.unread}}</a>{% if not home %}{% if g.chat %} | <a class="chat-count" href="{{u('/chat')}}">Чат +{{g.new_chat}} · {{g.chat.name|xmltext}}</a>{% endif %}{% endif %}{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}</p>
 {% if g.user %}<form action="{{u('/logout')}}" method="post"><p><input type="hidden" name="csrf" value="{{g.csrf}}"/><input type="submit" value="Выход"/></p></form>{% endif %}
 <p class="quick"><a href="{{u('/online')}}">{{online}}</a></p>
 <p class="quick"><a href="{{u(lite=1 if graphics else 0)}}">{{"Без картинок" if graphics else "С картинками"}}</a> · <a href="/?v=w">WML</a> · <a href="/?v=h">HTML</a></p><p class="quick">Тема · {% for key,name in skins.items() %}<a href="{{skin_links[key]}}">{% if key==g.skin %}<b>{{name}}</b>{% else %}{{name}}{% endif %}</a> · {% endfor %}<a href="{{skin_links.auto}}">Авто</a></p></body></html>
