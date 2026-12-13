@@ -32,6 +32,9 @@ import books
 import cms
 import feeds
 import midlet
+import studios
+import tones
+import variants
 from catalog import (
     ARTICLES,
     CATS,
@@ -72,6 +75,7 @@ ROOT.mkdir(exist_ok=True, parents=True)
 def connect():
     db = sqlite3.connect(ROOT / "signal.db", timeout=10)
     db.row_factory = sqlite3.Row
+    db.create_function("publisher", 1, variants.publisher)
     db.execute("pragma foreign_keys=on")
     return db
 
@@ -145,6 +149,10 @@ def init():
             db.execute("pragma user_version=7")
         if db.execute("pragma user_version").fetchone()[0] < 8:
             cms.migrate(db)
+        if db.execute("pragma user_version").fetchone()[0] < 9:
+            db.create_function("compatible", 3, compatible_models)
+            db.execute("update files set models=compatible(cat,ext,size)")
+            db.execute("pragma user_version=9")
 
 
 init()
@@ -361,6 +369,10 @@ def after(r):
             )
         elif skin == "auto":
             r.delete_cookie("gprs_skin")
+    if request.endpoint == "admin":
+        r.headers["Content-Security-Policy"] += (
+            "; img-src 'self' blob:; media-src 'self' blob:"
+        )
     if getattr(g, "v", "") == "x":
         r.headers["Content-Security-Policy"] += "; style-src 'unsafe-inline'"
     return r
@@ -671,7 +683,7 @@ def games(cat):
     n = 4 if g.v == "w" else 18
     if not genre and not q and sort not in ("new", "top", "all"):
         items = sql(
-            "select genre,count(distinct fold(title)) from files where cat=? group by genre order by fold(genre)",
+            "select genre,count(distinct fold(title)||char(0)||publisher(info)) from files where cat=? group by genre order by fold(genre)",
             c,
         ).fetchall()
         rows = [
@@ -695,7 +707,7 @@ def games(cat):
         sort, "fold(title)"
     )
     items = sql(
-        f"""select min(id),title,count(*) from files where cat=? and (?='' or genre=?) and instr(fold(title),?) group by genre,fold(title) order by {order},min(id) limit ? offset ?""",
+        f"""select min(id),title,count(*) from files where cat=? and (?='' or genre=?) and instr(fold(title),?) group by genre,fold(title),publisher(info) order by {order},min(id) limit ? offset ?""",
         c,
         genre,
         genre,
@@ -715,18 +727,20 @@ def games(cat):
 def game_detail(f):
     g.db.create_function("fold", 1, str.casefold)
     versions = sql(
-        "select * from files where cat=? and genre=? and fold(title)=? and ext='jar' order by size,id",
+        "select * from files where cat=? and genre=? and fold(title)=? and publisher(info)=? and ext='jar' order by size,id",
         f["cat"],
         f["genre"],
         f["title"].casefold(),
+        variants.publisher(f["info"]),
     ).fetchall()
     images = [
         asset("/image/" + str(r[0]))
         for r in sql(
-            "select pictures.id from pictures join files on file=files.id where cat=? and genre=? and fold(title)=? order by pictures.id limit 16",
+            "select pictures.id from pictures join files on file=files.id where cat=? and genre=? and fold(title)=? and publisher(info)=? order by pictures.id limit 16",
             f["cat"],
             f["genre"],
             f["title"].casefold(),
+            variants.publisher(f["info"]),
         )
     ]
     pos = request.args.get("shot", 0, int) % max(1, len(images))
@@ -1276,7 +1290,7 @@ def download(i, ext):
         mimetype=MIME[ext],
         download_name=(
             re.sub(r"[^\w .-]", "_", f["title"])[:50] + "." + ext
-            if ext in ("mid", "mp3", "mmf", "3gp")
+            if ext in ("mid", "mp3", "mmf", "amr", "imy", "rtttl", "3gp")
             else f"gprs-club-{i}." + ext
         ),
         as_attachment=ext != "wbmp",
@@ -2012,7 +2026,22 @@ def admin():
     if request.method == "POST":
         op = value("op")
         i = request.form.get("id", type=int)
-        if op == "city":
+        if op in ("wall", "tone"):
+            return studios.process(g.db, op)
+        if op == "lookup":
+            selected = request.form.getlist("jars", type=int)
+            if not selected:
+                abort(400, "Выберите игру")
+            for key in selected:
+                variants.enqueue(g.db, key, request.form.getlist("target"))
+            return redirect("/admin#java", 303)
+        elif op == "dismiss":
+            variants.dismiss(i)
+            return redirect("/admin#java", 303)
+        elif op == "accept":
+            variants.publish(g.db, i, value("sha"))
+            return redirect("/admin#java", 303)
+        elif op == "city":
             city = value("city")
             if city not in feeds.CITIES:
                 abort(400)
@@ -2114,6 +2143,7 @@ def admin():
                     p=offset(),
                     fc=request.args.get("fc", ""),
                     fq=request.args.get("fq", "")[:48],
+                    fx=request.args.get("fx", "")[:8],
                 )
                 + "#manager",
                 303,
@@ -2129,6 +2159,7 @@ def admin():
                     sql("update categories set layout='games' where id=?", dest)
             elif request.form.get("layout"):
                 abort(400, "Выберите раздел или вид контента")
+            previous = one("select coalesce(max(id),0) from files")[0]
             results = import_files(
                 g.db,
                 request.files.getlist("files"),
@@ -2139,6 +2170,12 @@ def admin():
                 cms.access(),
                 request.form.get("game", "").strip()[:70],
             )
+            if request.form.get("autofind"):
+                for row in sql(
+                    "select min(id) from files where id>? and ext='jar' group by cat,title,genre,publisher(info)",
+                    previous,
+                ):
+                    variants.enqueue(g.db, row[0], variants.SCREENS[1:5])
         elif op == "theme":
             skin = value("skin")
             if skin not in SKINS:
@@ -2220,13 +2257,26 @@ def admin():
     fc = request.args.get("fc", 0, int)
     fq = request.args.get("fq", "").strip()[:48]
     where = " from files where (?=0 or cat=?) and instr(fold(title||' '||variant),?)"
-    args = (fc, fc, fq.casefold())
+    fx = request.args.get("fx", "")[:8]
+    where += " and (?='' or ext=?)"
+    args = (fc, fc, fq.casefold(), fx, fx)
     bq = request.args.get("bq", "").strip()[:50]
     bp = max(0, request.args.get("bp", 0, int))
     g.db.create_function("fold", 1, str.casefold)
     return page(
         "Управление",
         admin_panel=True,
+        sizes=studios.SIZES,
+        formats=tones.FORMATS,
+        targets=variants.SCREENS,
+        archive=variants.state(g.db),
+        jars=sql(
+            "select id,title,info,size,variant from files where ext='jar' order by title"
+        ),
+        tree=sql(
+            "select cat,ext,count(*) n from files group by cat,ext order by ext"
+        ).fetchall(),
+        fx=fx,
         stats={
             t: one("select count(*) from " + t)[0]
             for t in ("users", "posts", "articles", "links", "books")

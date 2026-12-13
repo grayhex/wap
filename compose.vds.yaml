@@ -41,6 +41,8 @@ services:
       <<: *probe
       test: ["CMD", "python", "-c", "import urllib.request as u; assert b'<wml>' in u.urlopen('http://127.0.0.1:5050/?v=w',timeout=3).read()"]
 
+  archive:
+    image: ${COMPOSE_PROJECT_NAME}-portal:local
   feeds:
     <<: *small
     image: ${COMPOSE_PROJECT_NAME}-portal:local

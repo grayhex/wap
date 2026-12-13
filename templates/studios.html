@@ -1,0 +1,49 @@
+{% macro media(op,accept,cat) %}
+<form class="studio" enctype="multipart/form-data" method="post">{{action(op)}}
+<div class="inputs">
+<label>Исходный файл<input type="file" name="source" accept="{{accept}}"></label>
+<label>Или номер в каталоге<input name="source_id" type="number" min="1" placeholder="ID"></label>
+{{ caller() }}
+<label>Название для публикации<input name="name" maxlength="55"></label>
+<label>Раздел{{select('cat',cat)}}</label>{{access()}}
+<div class="controls"><button name="action" value="preview">Просмотр</button><button name="action" value="download">Скачать</button><button name="action" value="save">В каталог</button></div></div>
+<aside>
+{% if op=='wall' %}<canvas width="320" height="240" aria-label="Область обрезки"></canvas><small>Перетащите рамку или настройте положение ползунками. «Просмотр» покажет первый выбранный размер.</small><img hidden alt="Готовый вариант">
+{% else %}<audio controls></audio><small>Прослушивание фрагмента до сжатия. RTTTL и IMY воспроизводят один голос.</small>{% endif %}
+<output aria-live="polite">Выберите файл до 8 МиБ или откройте его из каталога.</output></aside></form>
+{% endmacro %}
+<section id="wall"><h2>Студия обоев</h2>
+{% call media('wall','image/png,image/jpeg,image/gif,image/webp',5) %}
+<fieldset><legend>Экраны · несколько размеров сохраняются в ZIP</legend>
+{% for size in sizes %}<label><input type="checkbox" name="screens" value="{{size}}" {{'checked' if size=='240x320'}}>{{size}}</label>{% endfor %}</fieldset>
+<label>Формат<select name="format"><option value="jpg">JPEG</option><option value="png">PNG</option><option value="gif">GIF</option><option value="wbmp">WBMP</option></select></label>
+<label>Палитра<select name="palette">{% for n in [256,128,64,32,16,8,4,2] %}<option value="{{n}}">{{'Полный цвет / GIF 256' if n==256 else n}}</option>{% endfor %}</select></label>
+<small>Экраны до 127×127 автоматически получают WBMP. ME45 · 96×54, OT 715 · 96×90, K790 · 240×320, E72 · 320×240.</small>
+{% for key,title,lo,hi,step,v in [('x','Горизонталь',0,100,1,50),('y','Вертикаль',0,100,1,50),('zoom','Масштаб',1,5,0.1,1),('contrast','Контраст',0.2,3,0.1,1)] %}
+<label>{{title}} <b>{{v}}</b><input type="range" name="{{key}}" min="{{lo}}" max="{{hi}}" step="{{step}}" value="{{v}}"></label>{% endfor %}
+<label><input type="checkbox" name="dither" checked> Дизеринг</label>
+{% endcall %}</section>
+<section id="tone"><h2>Студия мелодий</h2>
+{% call media('tone','.mid,.midi,.mp3,.wav,.mmf,.amr',4) %}
+<label>Начало, с<input type="number" name="start" min="0" max="3600" value="0" step=".1"></label>
+<label>Длина, с<input type="number" name="duration" min=".1" max="30" value="12" step=".1"></label>
+<label>Темп · 1 = исходный<input type="number" name="speed" min=".5" max="2" step=".05" value="1"></label>
+<label>Формат<select name="format">{% for ext in formats %}<option value="{{ext}}" {{'selected' if ext=='mp3'}}>{{ext|upper}}</option>{% endfor %}</select></label>
+<label>Дорожка MIDI<select name="track"><option value="-1">Все дорожки</option></select></label>
+<label>Полифония MIDI<select name="poly">{% for n in [1,2,3,4,8,16] %}<option {{'selected' if n==4}}>{{n}}</option>{% endfor %}</select></label>
+<button name="action" value="tracks">Прочитать дорожки MIDI</button>
+<small>Из MIDI доступны все форматы. Для аудиозаписей доступны MMF до 15 секунд, AMR и MP3 до 30 секунд.</small>
+{% endcall %}</section>
+<section id="java"><h2>Java · менеджер сборок</h2>
+<p>Поиск по индексу MGO. Обработчик запускается профилем Docker Compose <code>archive</code>. Загружайте только сборки, которые имеете право использовать.</p>
+<form method="post">{{action('lookup')}}
+<input type="search" id="jar-query" placeholder="Игра, издатель или версия">
+<div class="builds">{% for f in jars %}<label><input type="checkbox" name="jars" value="{{f.id}}"><span><strong>{{f.title}} · {{f.size or 'экран неизвестен'}}</strong><br><small>{{f.info}} · {{f.variant}}</small></span></label>{% else %}Загрузите сборки JAR через «Загрузка».{% endfor %}</div>
+<fieldset><legend>Найти недостающие версии</legend>{% for size in targets %}<label><input name="target" type="checkbox" value="{{size}}" {{'checked' if loop.index in (2,3,4,5)}}>{{size}}</label>{% endfor %}</fieldset>
+<button>Найти и скачать для проверки</button></form>
+<h3>Очередь</h3><p>{{archive[0]}} · <button type="button" id="refresh-java">Обновить</button></p>
+{% for row in archive[1] %}<article><strong>{{row.job.title}}</strong> · №{{row.job.id}}
+{% if row.pending %} · В очереди{% else %} · Проверок {{row.attempts}}{% if row.failures %} · Ошибок загрузки {{row.failures}}{% endif %}
+{% for sha,name,bytes,screen,version,evidence,exists in row.results %}
+<form method="post">{{action('accept',row.job.id)}}<input type="hidden" name="sha" value="{{sha}}"><b>{{screen}} · {{version}} · {{bytes//1024}} КБ</b> · {{evidence}}<br><small>{{name}}</small>{% if exists %}Уже в каталоге{% else %}<button>Опубликовать</button>{% endif %}</form>
+{% else %}<p>Подходящих проверенных файлов нет.</p>{% endfor %}<form method="post">{{action('dismiss',row.job.id)}}<button class="sub">Очистить задание и временные файлы</button></form>{% endif %}</article>{% endfor %}</section>

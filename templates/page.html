@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="ru" class="{{g.skin}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="ru" class="{{'cms' if admin_panel else g.skin}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}{% if not home %} — GPRS club{% endif %}</title>
-<link rel="stylesheet" href="/static/style.css"><script src="/static/main.js" defer></script></head>
+<link rel="stylesheet" href="/static/style.css"><script src="/static/main.js" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css"><script defer src="/static/cms.js"></script>{% endif %}</head>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{g.csrf}}">{% endmacro %}
 {% macro logout() %}<form action="{{u('/logout')}}" method="post">{{csrf()}}<button>Выйти</button></form>{% endmacro %}
 {% macro thumb(f) %}
