@@ -210,6 +210,24 @@ class Portal(unittest.TestCase):
                         img.convert("RGBA").getchannel("A").getextrema(), (0, 255)
                     )
                     if version == "x":
+                        mobile = guest.get(
+                            "/?v=x&skin=" + theme, headers={"User-Agent": "NokiaE52-1"}
+                        ).text
+                        self.assertIn(url + "?fit=s60", mobile)
+                        self.assertNotIn("max-height:54px", mobile)
+                        with Image.open(
+                            io.BytesIO(guest.get(url + "?fit=s60").data)
+                        ) as scaled:
+                            self.assertLessEqual(scaled.width, 312)
+                            self.assertLessEqual(scaled.height, 88)
+                            left, top, right, bottom = (
+                                img.convert("RGBA").getchannel("A").getbbox()
+                            )
+                            self.assertAlmostEqual(
+                                scaled.height,
+                                scaled.width * (bottom - top) / (right - left),
+                                delta=1,
+                            )
                         self.assertEqual(
                             response.data, guest.get(f"/brand/h{suffix}.png").data
                         )
@@ -737,6 +755,100 @@ class Portal(unittest.TestCase):
         self.assertEqual(
             data, [("Цитата", "А Б", "https://xn--80abh7bk0c.xn--p1ai/quote/1")]
         )
+
+    def test_music_collection(self):
+        import music
+
+        self.admin()
+        with self.client.session_transaction() as s:
+            headers = {"X-CSRF-Token": s["csrf"], "X-Upload": "a" * 32}
+        endpoint = "/admin?music=1&op="
+        self.assertEqual(self.client.post(endpoint + "preview").status_code, 403)
+
+        def send(op, data=None):
+            return self.client.post(endpoint + op, headers=headers, data=data)
+
+        def upload(entries):
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as z:
+                for path, raw in entries.items():
+                    z.writestr(path, raw)
+            raw = data.getvalue()
+            self.assertEqual(send("append&offset=0", raw[:12]).json["offset"], 12)
+            self.assertEqual(send("append&offset=1", raw[12:]).status_code, 400)
+            self.assertEqual(
+                send("append&offset=12", raw[12:]).json["offset"], len(raw)
+            )
+
+        with connect() as db:
+            layout = db.execute("select layout from categories where id=4").fetchone()[
+                0
+            ]
+
+        def cleanup():
+            with connect() as db:
+                db.execute("delete from files where music_dir is not null")
+                db.execute("delete from music_dirs")
+                db.execute("update categories set layout=? where id=4", (layout,))
+
+        self.addCleanup(cleanup)
+        guest = app.test_client()
+        mid = Path("seed/bell.mid").read_bytes() + b"collection"
+        mmf = Path("seed/bell.mmf").read_bytes() + b"collection"
+        with tempfile.TemporaryDirectory() as d, patch.object(music, "SPOOL", Path(d)):
+            upload({"../escape.mid": mid})
+            self.assertEqual(send("preview").status_code, 400)
+            upload(
+                {
+                    "MIDI/Исполнители/A/Artist/Мотив.MIDI": mid,
+                    "MMF/По алфавиту/A/Мотив.mmf": mmf,
+                    "copy.mid": mid,
+                    "readme.txt": b"",
+                    "bad.mid": b"<html>",
+                }
+            )
+            info = send("preview").json
+            self.assertEqual((info["count"], info["ignored"]), (4, 1))
+            self.assertNotIn("MIDI [1]", guest.get("/files?c=4&v=h").text)
+            result = send("publish", {"position": 0}).json
+            self.assertEqual(
+                result,
+                {"position": 4, "added": 2, "duplicates": 1, "errors": ["bad.mid"]},
+            )
+            upload({"A/Artist/Снова.mid": mid, "A/Artist/Новая.mid": mid + b"2"})
+            options = {"section": "Исполнители", "position": 0}
+            self.assertEqual(
+                send("preview", options).json["folders"], [["MIDI / Исполнители", 2]]
+            )
+            self.assertEqual(send("publish", options).json["added"], 1)
+            upload({"MIDI/Закрытая/test.mid": mid + b"3"})
+            self.assertEqual(
+                send("publish", {"position": 0, "restricted": "1"}).json["added"], 1
+            )
+            send("discard")
+            self.assertFalse(list(Path(d).iterdir()))
+        with connect() as db:
+            folder = db.execute(
+                "select id from music_dirs where path='MIDI / Исполнители / A / Artist'"
+            ).fetchone()[0]
+            fid = db.execute(
+                "select id from files where original_name='Мотив.MIDI'"
+            ).fetchone()[0]
+        for v in "hxw":
+            root = guest.get("/files?c=4&v=" + v).text
+            self.assertIn("MIDI [2]", root)
+            self.assertIn("MMF [1]", root)
+            listing = guest.get(f"/files?c=4&folder={folder}&v={v}").text
+            self.assertIn("Мотив", listing)
+            if v != "h":
+                ET.fromstring(listing)
+            if v != "w":
+                self.assertIn(f"/d/{fid}.mid", listing)
+        self.assertIn(
+            "Все по фильтру (2)", self.client.get(f"/admin?fc=4&mf={folder}").text
+        )
+        with guest.get(f"/d/{fid}.mid") as response:
+            self.assertEqual(response.data, mid)
 
     def test_midi_genres(self):
         self.admin()

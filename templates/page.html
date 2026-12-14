@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" class="{{'cms' if admin_panel else g.skin}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}{% if not home %} — GPRS club{% endif %}</title>
-<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=10"><script src="/static/main.js?r=9" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css?r=10"><script defer src="/static/cms.js?r=10"></script>{% endif %}</head>
+<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=11"><script src="/static/main.js?r=9" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css?r=11"><script defer src="/static/cms.js?r=11"></script>{% endif %}</head>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{g.csrf}}">{% endmacro %}
 {% macro logout() %}<form action="{{u('/logout')}}" method="post">{{csrf()}}<button>Выйти</button></form>{% endmacro %}
 {% macro thumb(f) %}
@@ -98,7 +98,7 @@
 {% elif request.path=='/books' and form %}<form class="book-search" action="/books"><input name="v" type="hidden" value="h"><input type="search" name="q" value="{{request.args.q}}" maxlength="32" aria-label="Автор или название" placeholder="Автор или название"><button>Найти</button></form>
 {% elif form %}<form class="stack{{' send-chat' if chat_path}}" action="{{u(form[2])}}" method="post">{{csrf()}}
 {% for key,label in form[1] %}<label>{{label}}<input type="{{'password' if key=='pw' else 'text'}}" name="{{key}}" required maxlength="{{limit or (48 if key=='msg' and request.path=='/forum' else 120 if key=='msg' else 160)}}"></label>{% endfor %}<button>{{form[0]}}</button></form>{% endif %}
-{% if not chat_path %}{{links()}}{% endif %}
+{% if not chat_path %}{{links()}}{% endif %}{% if music_back %}<a class="entry" href="{{music_back}}">← Назад</a>{% endif %}
 {% if own %}<a class="entry" href="{{u('/tools/memo')}}">Заметка для телефона</a><details><summary>Настроить профиль</summary><form action="{{u('/profile')}}" method="post" enctype="multipart/form-data" class="stack profile-editor">{{csrf()}}
 <small>Анкета публичная. Заполняйте только те поля, которыми хотите поделиться.</small>
 {% for key,definition in fields.items() %}<label>{{definition[0]}}<input name="{{key}}" maxlength="{{definition[1]}}" value="{{g.user[key]}}"></label>{% endfor %}

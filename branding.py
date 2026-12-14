@@ -143,3 +143,14 @@ def logos(raw):
         raise BadRequest("Добавьте контрастные детали для монохромного экрана")
     result["w"] = encode(mono, "wbmp")
     return result
+
+
+def mobile_logo(raw):
+    """Fit a transparent header before an S60 browser resamples the bitmap."""
+    with Image.open(io.BytesIO(raw)) as source:
+        logo = source.convert("RGBA")
+        bounds = logo.getchannel("A").getbbox()
+        if bounds:
+            logo = logo.crop(bounds)
+        logo.thumbnail((312, 88), Image.Resampling.LANCZOS)
+        return encode(logo, "png")

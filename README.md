@@ -39,9 +39,11 @@ WML показан по реальной разметке и WBMP в облас�
 | :---: | :---: |
 | ![Дерево каталогов и пакетные операции](docs/gprs-club/cms.png) | ![Кадрирование для ME45 и K790](docs/gprs-club/wall.png) |
 
-[Карточки MobyGames](docs/gprs-club/java-manager.png) · [Импорт MIDI](docs/gprs-club/midi-upload.png) · [Ленты](docs/gprs-club/channels.png) · [Подкатегории и сортировка](docs/gprs-club/sorting.png)
+Шапка WAP 2.0 в браузере · [240×320](docs/gprs-club/e52-portrait.png) · [320×240](docs/gprs-club/e52-landscape.png)
 
-[Обои, мелодии и карточки игр](docs/studios.md) · [Импорт подборок](docs/import.md#управление-сайтом) · [Архивы Java-игр](docs/import.md#java-игры)
+[Карточки MobyGames](docs/gprs-club/java-manager.png) · [Импорт MIDI и MMF](docs/gprs-club/midi-upload.png) · [Ленты](docs/gprs-club/channels.png) · [Подкатегории и сортировка](docs/gprs-club/sorting.png)
+
+[Обои, мелодии и карточки игр](docs/studios.md) · [Как разделить и загрузить музыку](docs/import.md#коллекция-midi-и-mmf) · [Архивы Java-игр](docs/import.md#java-игры)
 
 ## Библиотека
 

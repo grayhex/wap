@@ -277,11 +277,12 @@ showMonochrome(document.querySelector("#mono-logo")).catch(()=>{});
   window.addEventListener("hashchange",stop);
 }
 
-for(const drop of document.querySelectorAll(".book-import .drop")){
+for(const drop of document.querySelectorAll(".book-import .drop, .music-import .drop")){
   drop.ondragover=e=>e.preventDefault();
   drop.ondrop=e=>{
     e.preventDefault();
-    drop.querySelector("input").files=e.dataTransfer.files;
+    const input=drop.querySelector("input");
+    if(!input.matches(":disabled"))input.files=e.dataTransfer.files;
   };
 }
 const commands=document.querySelector("#batch [name=command]");
@@ -368,5 +369,93 @@ for(const button of document.querySelectorAll("button.translate")){
       status.textContent="Ответ задерживается. Нажмите ещё раз для проверки.";
     }catch{status.textContent="Перевод недоступен. Исходный текст сохранён.";}
     finally{button.disabled=false;}
+  };
+}
+
+const music=document.querySelector("#music-import");
+if(music){
+  const find=s=>music.querySelector(s);
+  const form=music.elements, controls=find("fieldset"), status=find("[role=status]");
+  const preview=find("details"), check=find("[type=submit]"), run=find("[data-import]");
+  const pause=find("[data-pause]"), reset=find("[data-reset]"), progress=find("progress"), report=find(".music-errors");
+  let upload,position,total,added,duplicates,errors,paused;
+  async function send(op,body){
+    const response=await fetch("/admin?v=h&music=1&op="+op,{method:"POST",body,
+      headers:{"X-CSRF-Token":form.csrf.value,"X-Upload":upload}});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Повторите запрос");
+    return data;
+  }
+  function settings(){
+    const params=new URLSearchParams({section:form.section.value,encoding:form.encoding.value,position});
+    if(form.restricted.checked)params.set("restricted","1");
+    return params;
+  }
+  function showReport(){
+    if(!report.hidden)URL.revokeObjectURL(report.href);
+    report.hidden=!errors.length;
+    if(errors.length)report.href=URL.createObjectURL(new Blob([errors.join("\n")],{type:"text/plain;charset=utf-8"}));
+  }
+  function counts(){
+    return "Обработано "+position+" из "+total+" · Добавлено "+added+" · Дубликатов "+duplicates+" · Отклонено "+errors.length;
+  }
+  music.onsubmit=async event=>{
+    event.preventDefault();
+    const file=form.archive.files[0];
+    if(form.archive.files.length>1){status.textContent="Загружайте по одному ZIP за раз.";return;}
+    if(!file || file.size>640*1024**2 || !file.size){status.textContent="Выберите ZIP до 640 МиБ.";return;}
+    upload=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
+    position=added=duplicates=0;errors=[];showReport();
+    controls.disabled=check.hidden=reset.hidden=true;
+    progress.hidden=false;progress.value=0;progress.max=file.size;
+    try{
+      let offset=0;
+      while(offset<file.size){
+        status.textContent="Загрузка ZIP · "+Math.floor(100*offset/file.size)+"%";
+        const end=Math.min(offset+12*1024**2,file.size);
+        const part=await send("append&offset="+offset,file.slice(offset,end));
+        if(part.offset!==end)throw new Error("Часть ZIP не получена");
+        offset=progress.value=end;
+      }
+      status.textContent="Проверяем структуру…";
+      const data=await send("preview",settings());
+      total=data.count;
+      status.textContent="К проверке и публикации · "+total+" файлов · "+(data.bytes/1048576).toFixed(1)+" МиБ\nПропущено посторонних файлов · "+data.ignored+"\nПример · "+data.sample;
+      find(".music-preview").textContent=data.folders.map(([path,n])=>path+" · "+n).join("\n")+(data.groups>40?"\nПоказаны первые 40 папок.":"");
+      preview.hidden=run.hidden=false;preview.open=true;
+      run.textContent="Опубликовать коллекцию";
+    }catch(e){
+      status.textContent=e.message+" · Выберите ZIP заново.";
+      await send("discard").catch(()=>{});
+      check.hidden=controls.disabled=false;
+    }finally{progress.hidden=false;reset.hidden=false;}
+  };
+  pause.onclick=()=>{paused=true;pause.disabled=true;};
+  run.onclick=async()=>{
+    run.hidden=reset.hidden=true;paused=pause.hidden=pause.disabled=false;
+    progress.max=total;progress.value=position;
+    try{
+      while(position<total&&!paused){
+        status.textContent=counts();
+        const batch=await send("publish",settings());
+        if(batch.position<=position)throw new Error("Нет новых записей");
+        added+=batch.added;duplicates+=batch.duplicates;errors.push(...batch.errors);
+        progress.value=position=batch.position;
+      }
+      status.textContent=(position===total?"Готово. ":"Пауза. ")+counts();
+      if(position===total)await send("discard").catch(()=>{});
+    }catch(e){
+      status.textContent=counts()+"\n"+e.message+" · Продолжите или выберите тот же ZIP заново. Повторы будут пропущены.";
+    }finally{
+      showReport();pause.hidden=true;run.hidden=position===total;run.textContent="Продолжить";
+      reset.hidden=false;reset.textContent=position===total?"Следующий ZIP":"Закрыть архив";
+    }
+  };
+  reset.onclick=async()=>{
+    reset.disabled=run.disabled=true;
+    await send("discard").catch(()=>{});
+    music.reset();reset.textContent="Закрыть архив";reset.disabled=run.disabled=controls.disabled=check.hidden=false;
+    reset.hidden=preview.hidden=progress.hidden=run.hidden=true;
+    status.textContent="Выберите следующий архив. Опубликованные файлы сохранены.";
   };
 }

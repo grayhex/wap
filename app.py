@@ -37,6 +37,7 @@ import feeds
 import logos
 import midlet
 import moby
+import music
 import phones
 import sections
 import studios
@@ -185,6 +186,9 @@ def init():
                         ),
                     )
             db.execute("pragma user_version=16")
+        if db.execute("pragma user_version").fetchone()[0] < 17:
+            music.migrate(db)
+            db.execute("pragma user_version=17")
         feeds.export(db)
 
 
@@ -220,6 +224,7 @@ FILTERS = (
     "all",
     "dev",
     "tag",
+    "folder",
 )
 
 
@@ -424,6 +429,15 @@ def before():
     if one("select 1 from sms_codes where expiry<=?", time.time()):
         sql("delete from sms_codes where expiry<=?", time.time())
     if request.method == "POST":
+        if request.endpoint == "admin" and "music" in request.args:
+            if (
+                not g.admin
+                or not g.csrf
+                or request.headers.get("X-CSRF-Token") != g.csrf
+            ):
+                abort(403)
+            request.max_content_length = 16 * 1024**2
+            return
         if request.path != "/admin" or not g.admin:
             request.max_content_length = (
                 5 * 1024**2
@@ -524,6 +538,12 @@ def close(err):
 
 @app.errorhandler(HTTPException)
 def error(e):
+    if request.endpoint == "admin" and "music" in request.args:
+        return {
+            "error": e.description
+            if e.code == 400
+            else "Проверьте сеанс администратора и размер архива"
+        }, e.code
     if not hasattr(g, "ticket"):
         return "Ошибка", e.code
     return page(
@@ -1546,6 +1566,55 @@ def folders():
     )
 
 
+def music_page():
+    folder = request.args.get("folder", 0, int)
+    node = need("select * from music_dirs where id=?", folder) if folder else None
+    dirs = music.children(g.db, folder)
+    direct = one(
+        "select count(*) from files where cat=4 and music_dir is ?", folder or None
+    )[0]
+    if node and not dirs and not direct:
+        abort(404)
+    title = node["name"] if node else "Мелодии"
+    total = direct + sum(d["n"] for d in dirs)
+    n = 4 if g.v == "w" else 15
+    start = offset()
+    links = [
+        (f"{d['name']} [{d['n']}]", url("/files", c=4, folder=d["id"]))
+        for d in dirs[start : start + n]
+    ]
+    tracks = {}
+    if len(links) < n:
+        order = {"top": "downloads desc", "new": "id desc"}.get(
+            default_order(4), "fold(title)"
+        )
+        for f in sql(
+            f"select id,title,bytes,ext from files where cat=4 and music_dir is ? order by {order},id limit ? offset ?",
+            folder or None,
+            n - len(links),
+            max(0, start - len(dirs)),
+        ):
+            href = url("/f/" + str(f["id"]))
+            tracks[href] = f
+            links.append((f["title"][:36] if g.v == "w" else f["title"], href))
+    more(
+        links, range(max(0, len(dirs) + direct - start)), n, {"c": 4, "folder": folder}
+    )
+    back = url("/files", c=4, folder=node["parent"]) if node else url("/files")
+    if not node:
+        links.append(("Все мелодии", url("/files", c=4, all=1)))
+    if g.v == "w" and node:
+        links.append(("Вверх", back))
+    return page(
+        f"{title[:32] if g.v == 'w' else title} [{total}]",
+        links,
+        tracks=tracks,
+        topics={},
+        music_back=back,
+        back=back,
+    )
+
+
 @app.get("/files")
 def files():
     g.db.create_function("fold", 1, str.casefold)
@@ -1579,6 +1648,14 @@ def files():
         )
     if "c" in args:
         cat = need("select * from categories where id=?", args["c"])
+        if (
+            cat["id"] == 4
+            and (cat["layout"] == "music" or "folder" in request.args)
+            and set(args) == {"c"}
+            and "all" not in request.args
+            and not request.args.get("genre")
+        ):
+            return music_page()
         if (
             cat["layout"] == "games"
             or request.args.get("dev")
@@ -1767,6 +1844,11 @@ def detail(i):
             links.append(("WBMP для ME45", f"/pic/{i}.wbmp"))
     links = [(a, asset(b) if b.startswith(("/d/", "/pic/")) else b) for a, b in links]
     links += star_link("file", i)
+    music_back = (
+        url("/files", c=4, folder=f["music_dir"])
+        if f["cat"] == 4 and f["music_dir"]
+        else None
+    )
     return page(
         f["title"],
         links,
@@ -1782,7 +1864,8 @@ def detail(i):
             )
         ),
         file=f,
-        back=url("/files", c=f["cat"]),
+        music_back=music_back,
+        back=music_back or url("/files", c=f["cat"]),
     )
 
 
@@ -1912,6 +1995,8 @@ def brand_image(name):
     if not version:
         abort(404)
     raw = need("select value from settings where key=?", "logo_" + version)[0]
+    if name in ("x.png", "xd.png") and request.args.get("fit") == "s60":
+        raw = branding.mobile_logo(raw)
     return Response(raw, content_type=MIME["wbmp" if version == "w" else "png"])
 
 
@@ -2768,6 +2853,8 @@ def admin():
             session["admin"] = True
             return jump("/admin")
         return page("Администрирование", form=("Войти", [("pw", "Пароль")], "/admin"))
+    if "music" in request.args and request.method == "POST":
+        return music.handle()
     moby.attach(g.db)
     if request.method == "GET" and "translation" in request.args:
         row = need(
@@ -2784,12 +2871,16 @@ def admin():
         return Response(data[0], mimetype="image/jpeg")
     fc = request.args.get("fc", 0, int)
     fq = request.args.get("fq", "").strip()[:48]
-    where = " from files where (?=0 or cat=?) and instr(fold(title||' '||variant),?)"
+    where = " from files where (?=0 or cat=?) and instr(fold(title||' '||variant||' '||original_name),?)"
     fx = request.args.get("fx", "")[:8]
     where += " and (?='' or ext=?)"
     fg = request.args.get("fg", "").strip()[:40]
     where += " and (?='' or genre=?)"
     args = (fc, fc, fq.casefold(), fx, fx, fg, fg)
+    mf = request.args.get("mf", 0, int) if fc == 4 else 0
+    if mf:
+        where += " and music_dir in (with recursive branch(id) as (select ? union all select d.id from music_dirs d join branch b on d.parent=b.id) select id from branch)"
+        args += (mf,)
     jc = request.args.get("jc", 1, int)
     jg = request.args.get("jg", "")[:40]
     jq = request.args.get("jq", "").strip()[:48]
@@ -3106,6 +3197,7 @@ def admin():
                     fc=request.args.get("fc", ""),
                     fq=request.args.get("fq", "")[:48],
                     fx=fx,
+                    mf=mf,
                     fg=fg,
                 )
                 + "#manager",
@@ -3274,6 +3366,11 @@ def admin():
         "Управление",
         admin_panel=True,
         flow=request.args.get("upload", 0, int),
+        music_sections=music.SECTIONS,
+        music_tree=music.children(g.db, mf) if fc == 4 else [],
+        music_mode=one("select layout from categories where id=4")[0] == "music",
+        mf=mf,
+        music_node=one("select * from music_dirs where id=?", mf),
         attached=sql(
             "select id,file from pictures where file in (select id"
             + where
@@ -3381,7 +3478,11 @@ def admin():
             max(0, request.args.get("mp", 0, int)),
         ),
         library=sql(
-            "select *" + where + " order by id desc limit 24 offset ?", *args, offset()
+            "select files.*,(select path from music_dirs where id=files.music_dir) music_path"
+            + where
+            + " order by id desc limit 24 offset ?",
+            *args,
+            offset(),
         ),
         fc=fc,
         fq=fq,
