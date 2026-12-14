@@ -540,7 +540,7 @@ class Portal(unittest.TestCase):
             "genres": [{"name": "Adventure"}],
             "moby_score": 7.2,
             "developers": [{"company_name": "Rovio"}],
-            "description": "<p>Описание</p>",
+            "description": "<p>" + "Описание " * 120 + "Конец текста</p>",
             "screenshots": [
                 {
                     "platform_id": 2,
@@ -601,8 +601,10 @@ class Portal(unittest.TestCase):
                 self.assertEqual(
                     self.client.get("/admin?preview=11").mimetype, "image/jpeg"
                 )
-                self.assertEqual(
-                    self.post("/admin", op="moby_publish").status_code, 303
+                applied = self.post("/admin", op="moby_publish")
+                self.assertEqual(applied.status_code, 303)
+                self.assertIn(
+                    "Обновлено карточек · 1", self.client.get(applied.location).text
                 )
                 for version in ("x", "h"):
                     card = self.client.get(f"/f/11?v={version}")
@@ -611,6 +613,13 @@ class Portal(unittest.TestCase):
                     self.assertIn("Rovio", card.text)
                     self.assertIn("/image/", card.text)
                     self.assertIn("Описание", card.text)
+                    self.assertIn("Читать полностью", card.text)
+                    self.assertNotIn("Конец текста", card.text)
+                    full = self.client.get(f"/f/11?v={version}&full=1")
+                    self.assertIn("Конец текста", full.text)
+                    self.assertIn("Свернуть", full.text)
+                    if version == "x":
+                        ET.fromstring(full.data)
                 self.assertIn("genre=adventure", self.client.get("/files?c=1").text)
                 self.post(
                     "/admin",
@@ -831,6 +840,70 @@ class Portal(unittest.TestCase):
             self.assertEqual(r.status_code, 200)
             ET.fromstring(r.data)
 
+    def test_jar_screen_hash(self):
+        import variants
+
+        known = "beeb1aa5b8081422753e9e12aba595b95feea9f16d99261eece0d635c71ee4d1"
+        ambiguous = "247d9665fbc35d9a1e88a8b08532896cdf669f6c3e07f2628ff281528685b38b"
+        self.assertEqual(variants.lookup_screen(known), "132x176")
+        self.assertEqual(variants.lookup_screen(known[:-1] + "2"), "")
+        self.assertEqual(variants.lookup_screen(ambiguous), "")
+        with connect() as db:
+            try:
+                db.execute("update files set size='',hash=? where id=11", (known,))
+                variants.backfill_screens(db)
+                self.assertEqual(
+                    tuple(
+                        db.execute(
+                            "select size,screen_source from files where id=11"
+                        ).fetchone()
+                    ),
+                    ("132x176", "hash"),
+                )
+                db.execute("update files set size='320x240' where id=11")
+                variants.backfill_screens(db)
+                self.assertEqual(
+                    db.execute("select size from files where id=11").fetchone()[0],
+                    "320x240",
+                )
+            finally:
+                db.rollback()
+
+    def test_jar_screen_import(self):
+        import variants
+
+        self.admin()
+        data = io.BytesIO(Path("seed/Guess.jar").read_bytes())
+        with zipfile.ZipFile(data, "a") as jar:
+            jar.writestr("build.txt", "hash-resolution")
+        with patch.object(variants, "lookup_screen", return_value="240x320"):
+            r = self.post(
+                "/admin",
+                op="upload",
+                kind=1,
+                id=1,
+                game="TestScreen",
+                files=(io.BytesIO(data.getvalue()), "TestScreen.jar"),
+            )
+        self.assertIn("JARchive", r.text)
+        with connect() as db:
+            i = db.execute(
+                "select id from files where variant='TestScreen'"
+            ).fetchone()[0]
+        try:
+            self.assertIn("≈240x320", self.client.get(f"/f/{i}?v=x").text)
+            self.assertIn(
+                "TestScreen", self.client.get("/files?v=x&c=1&size=240x320").text
+            )
+            self.post(
+                "/admin", op="edit", id=i, cat=1, title="TestScreen", size="176x220"
+            )
+            card = self.client.get(f"/f/{i}?v=h").text
+            self.assertIn("176x220", card)
+            self.assertNotIn("≈176x220", card)
+        finally:
+            self.post("/admin", op="unpublish", id=i)
+
     def test_import_metadata_screenshot_and_cleanup(self):
         import hashlib
 
@@ -940,7 +1013,10 @@ class Portal(unittest.TestCase):
             query = "/admin?jc=1&jg=Тест"
             self.assertEqual(self.client.get(query).text.count('name="jars"'), 50)
             self.post("/admin", op="moby_key", key="test")
-            for n in [100, 0]:
+            r = self.post(query, op="lookup", jars=ids[:16], fields=["facts"])
+            self.assertEqual(r.status_code, 303)
+            self.assertIn("Новых запросов · 16", self.client.get(r.location).text)
+            for n in [84, 0]:
                 r = self.post(query, op="lookup", all_jars=1, fields=["facts"])
                 self.assertIn(f"added={n}", r.location)
             with connect() as db:

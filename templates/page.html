@@ -72,7 +72,7 @@
 {% if media_rows and href in media_rows %}{% include 'catalog-row.html' %}{% else %}
 <div class="item">
 <a class="card" href="{{u('/f/'~f.id)}}">{% if f.preview %}{{thumb(f)}}{% elif f.ext in ('jar','sis','sisx','py') %}<img class="thumb jar-icon" src="/static/app32.png" alt="">{% endif %}{{f.title}}</a><br>
-<small>{% if f.size %}{{f.size}} / {% endif %}{{f.bytes}} Б{% if f.downloads %} · ↓{{f.downloads}}{% endif %}</small>
+<small>{% if f.size %}{{'≈' if f.screen_source}}{{f.size}} / {% endif %}{{f.bytes}} Б{% if f.downloads %} · ↓{{f.downloads}}{% endif %}</small>
 [<a href="/d/{{f.id}}.{{f.ext}}">{{f.ext|upper}}</a>]
 {% if f.size=='72x14' %}[<a href="/d/{{f.id}}.otb">OTB</a>]{% endif %}
 {% if f.ext=='jar' %}[<a href="/d/{{f.id}}.jad">JAD</a>]{% endif %}

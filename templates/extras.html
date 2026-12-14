@@ -16,14 +16,15 @@
 {% if facts.date %}<p class="gc-meta">Выход на J2ME · {{facts.date|xmltext}}</p>{% endif %}
 {% if moby_id %}<p class="gc-meta"><a href="https://www.mobygames.com/game/{{moby_id}}/">MobyGames #{{moby_id}}</a>{% if facts.score %} · ★ {{facts.score|xmltext}}/10{% endif %}</p>{% endif %}
 <p class="gc-meta">Скачиваний · {{downloaded}} / Версий · {{version_count}}</p>
-{% if description %}<p class="gc-desc"><b>Описание</b><br/>{{description|xmltext}}</p>{% endif %}
+{% if description %}<p class="gc-desc"><b>Описание</b><br/>{{description|xmltext}}{% if description_link %} <a href="{{description_link}}">{{'Свернуть' if expanded else 'Читать полностью'}}</a>{% endif %}</p>{% endif %}
 <p class="sub gc-download">{% if graphics %}<img src="/static/categories/download.png" alt=""/> {% endif %}Загрузить · версии</p>
 {% for b in builds %}<div class="build">
 {% if b.variant %}<b>{{b.variant|xmltext}}</b><br/>{% endif %}
-{% if b.screen %}<span class="badge screen">{{b.screen|xmltext}}</span> {% endif %}
+{% if b.screen %}<span class="badge screen">{{'≈' if b.estimated}}{{b.screen|xmltext}}</span> {% else %}<span class="badge spec">Экран неизвестен</span> {% endif %}
 {% for tag in b.tags %}<span class="badge{{' spec' if not loop.first}}">{{'v' if loop.first}}{{tag|xmltext}}</span> {% endfor %}
 <p class="jar-download">{% if graphics %}<img src="/static/i2.png" alt=""/> {% endif %}<a href="{{b.jar}}"><b>Скачать JAR</b></a> {{b.size}} · <a href="{{b.jad}}">JAD</a> <span>↓{{b.downloads}}</span></p>
 </div>{% endfor %}
+{% if builds|selectattr('estimated')|list %}<p>≈ Предполагаемое разрешение</p>{% endif %}
 </div>
 {% endif %}
 {% if operators %}{% for o in operators %}<div class="line"><a href="{{u('/tools/logo',id=o.id,p=position,**logo_args)}}">{% if graphics %}<img src="/operator/{{o.id}}.png" width="72" height="14" alt=""/> {% endif %}№{{o.id}} {{o.title|xmltext}}</a></div>{% endfor %}{% endif %}
