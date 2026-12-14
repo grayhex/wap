@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" class="{{'cms' if admin_panel else g.skin}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}{% if not home %} — GPRS club{% endif %}</title>
-<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=11"><script src="/static/main.js?r=9" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css?r=11"><script defer src="/static/cms.js?r=11"></script>{% endif %}</head>
+<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=12"><script src="/static/main.js?r=9" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css?r=12"><script defer src="/static/cms.js?r=12"></script>{% endif %}</head>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{g.csrf}}">{% endmacro %}
 {% macro logout() %}<form action="{{u('/logout')}}" method="post">{{csrf()}}<button>Выйти</button></form>{% endmacro %}
 {% macro thumb(f) %}
@@ -57,7 +57,7 @@
 {% elif catalog or (request.path=='/search' and not picker) %}
 <h1>{{title}}</h1>
 {% if folder_url %}<div class="strip"><a href="{{folder_url}}">Папки по формату и алфавиту</a></div>{% endif %}
-{% if catalog %}<details><summary>Поиск и подбор</summary>{% endif %}
+{% if catalog %}{% include 'quick-search.html' %}<details><summary>Расширенный поиск</summary>{% endif %}
 <form class="filter" action="/files">
 <input type="hidden" name="v" value="h">
 {% if request.args.genre %}<input type="hidden" name="genre" value="{{request.args.genre}}">{% endif %}{% if request.args.c %}<input type="hidden" name="c" value="{{request.args.c}}">{% endif %}
@@ -83,10 +83,12 @@
 {% elif admin_panel %}{% include 'admin.html' %}
 {% else %}
 <section class="single {{'reader' if reader}} {{'alphabet' if alphabet}}"><h2>{{title}}</h2>
+{% include 'quick-search.html' %}
+{% if track %}{% include 'track.html' %}{% endif %}
 {% include 'gallery.html' %}
 {% include 'extras.html' %}
-{% if file %}{% if file.preview %}<img class="preview {{'operator' if file.size=='72x14'}}" alt="{{file.title}}" src="/preview/{{file.id}}">{% else %}{{thumb(file)}}{% endif %}
-{% if file.ext=='mp3' %}<audio controls src="/d/{{file.id}}.mp3"></audio>{% endif %}
+{% if file and not track %}{% if file.preview %}<img class="preview {{'operator' if file.size=='72x14'}}" alt="{{file.title}}" src="/preview/{{file.id}}">{% else %}{{thumb(file)}}{% endif %}
+{% endif %}{% if file %}{% if file.ext in ('mp3','wav') %}<audio controls preload="none" src="/d/{{file.id}}.{{file.ext}}"></audio>{% endif %}
 {% if file.ext=='mp4' %}<video controls src="/d/{{file.id}}.mp4"></video>{% endif %}
 {% endif %}
 {% if generated %}<img class="generated" src="{{generated}}" alt="Результат">{% endif %}

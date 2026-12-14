@@ -1,0 +1,17 @@
+<div class="dash-grid monitor">
+<div><h3>Посещаемость · UTC</h3>
+<div class="scroll"><table><thead><tr><th>Дата</th><th>Посетители*</th><th>Просмотры</th><th>Скачано</th><th>МиБ</th></tr></thead>
+<tbody>{% for day in monitor.days %}
+<tr><td>{{day.day[5:]}}</td><td>{{day.visitors}}</td><td>{{day.views}}</td><td>{{day.downloads}}</td><td>{{(day.traffic/1048576)|round(2)}}</td></tr>
+{% else %}<tr><td colspan="5">Данные появятся после первых посещений.</td></tr>{% endfor %}</tbody></table></div>
+{% if monitor.days %}{% set d=monitor.days[0] %}<p>{{d.day}} · HTML {{d.html}} · WAP 2 {{d.xhtml}} · WML {{d.wml}}</p>{% endif %}
+<p><small>* Уникальные посетители за сутки, приблизительно. Трафик публичных GET без статики и сжатия прокси.</small></p>
+</div>
+<div><h3>Ресурсы · {{online}}</h3>
+{% set h=monitor.host %}
+<p>CPU приложения <b id="cpu">Замер…</b></p>
+<p>RAM <b id="mem">{{(h.ram/1048576)|round|int if h.ram is defined else '—'}}{% if h.limit %} / {{(h.limit/1048576)|int}}{% endif %} МиБ</b></p>
+<p>Диск свободно <b id="disk">{{(h.free/1073741824)|round(1)}} / {{(h.total/1073741824)|round(1)}} ГиБ</b></p>
+<p>SQLite <b id="dbsize">{{(h.db/1048576)|round(1)}} МиБ</b></p>
+<p><small id="probe">100% CPU = одно ядро</small></p>
+</div></div>

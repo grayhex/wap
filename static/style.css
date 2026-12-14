@@ -708,3 +708,7 @@ html.gray {
 .software .gc-download{background:#256c42;color:white}
 .line img:not(.gc-preview),.quick img {display:inline-block;vertical-align:middle;margin:0 4px 0 0}
 .gc-row {text-align:left}
+.song{overflow-wrap:anywhere}
+.song .good{color:#16702e}.song .bad{color:#ac2837}
+.dark .song .good{color:#91eea1}.dark .song .bad{color:#ffaeae}
+.book-search p{margin:0;max-width:100%}

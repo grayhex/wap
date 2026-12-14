@@ -35,6 +35,7 @@ import chat
 import cms
 import feeds
 import logos
+import metrics
 import midlet
 import moby
 import music
@@ -189,6 +190,17 @@ def init():
         if db.execute("pragma user_version").fetchone()[0] < 17:
             music.migrate(db)
             db.execute("pragma user_version=17")
+        if db.execute("pragma user_version").fetchone()[0] < 18:
+            metrics.migrate(db)
+            db.execute("alter table files add column added text")
+            db.execute("alter table files add column last_download text")
+            db.execute("""create trigger date_file after insert on files begin
+                update files set added=current_timestamp where id=new.id; end""")
+            db.execute("""create table file_votes(file integer references files on delete cascade,
+                voter integer references users on delete cascade, score integer check(score in (-1,1)),primary key(file,voter))""")
+            db.execute("""create trigger remove_comments after delete on files begin
+                delete from posts where room='/comments/'||old.id; end""")
+            db.execute("pragma user_version=18")
         feeds.export(db)
 
 
@@ -467,6 +479,7 @@ def before():
 @app.after_request
 def after(r):
     if hasattr(g, "db") and r.status_code < 400:
+        metrics.record(r)
         g.db.commit()
     if r.status_code < 400 and g.get("removed"):
         # Recheck under the writer lock in case a concurrent import restored this hash.
@@ -538,7 +551,9 @@ def close(err):
 
 @app.errorhandler(HTTPException)
 def error(e):
-    if request.endpoint == "admin" and "music" in request.args:
+    if request.endpoint == "admin" and (
+        "music" in request.args or "library" in request.args
+    ):
         return {
             "error": e.description
             if e.code == 400
@@ -587,6 +602,11 @@ app.jinja_env.globals.update(
 
 def page(title, rows=(), note="", form=None, **data):
     data["online"] = cms.online(g.db)
+    if request.endpoint in ("files", "folders"):
+        data["scope"] = one(
+            "select id,name from categories where id=?", request.args.get("c", 0, int)
+        )
+
     data["custom_logo"] = bool(one("select 1 from settings where key='logo_h'"))
     if g.v != "w":
         data.setdefault("back", back_link())
@@ -966,7 +986,7 @@ def games(cat):
     items = sql(
         f"""select min(id),title,count(*),max(case when preview then id end),genre,sum(downloads),{GAME_SCREENS},max(info),max(facts)
         from files left join game_info on game_info.file=files.id
-        where ext='jar' and cat=? and (?='' or genre=?) and instr(fold(title),?)
+        where ext='jar' and cat=? and (?='' or genre=?) and (?='' or matches(title||' '||original_name||' '||variant))
         group by genre,fold(title),publisher(info) {having}
         order by {order},min(id) limit ? offset ?""",
         c,
@@ -1501,13 +1521,17 @@ def search():
             picker=True,
         )
     return page(
-        "Поиск",
+        "Поиск · "
+        + need("select name from categories where id=?", request.args["c"])[0]
+        if request.args.get("c")
+        else "Поиск",
         [
             ("По телефону", url("/tools/phones")),
             ("По формату", url("/search", by="ext")),
             ("По экрану", url("/search", by="size")),
         ],
         form=("Найти", [("q", "Файл")], "/files"),
+        search_cat=request.args.get("c", 0, int),
         limit=32,
     )
 
@@ -1618,6 +1642,15 @@ def music_page():
 @app.get("/files")
 def files():
     g.db.create_function("fold", 1, str.casefold)
+    terms = (
+        request.args.get("q", "").strip()[:48].casefold().replace("ё", "е").split()[:12]
+    )
+
+    def matches(text):
+        text = (text or "").casefold().replace("ё", "е")
+        return all(term in text for term in terms)
+
+    g.db.create_function("matches", 1, matches)
     args = {
         k: request.args[k].strip()[:48]
         for k in ("q", "c", "model", "size", "ext", "letter", "sort")
@@ -1728,12 +1761,12 @@ def files():
         elif k == "letter":
             cond.append("initial(title)=?")
             vals.append(v.upper())
-        elif k in ["q", "model"]:
+        elif k == "q":
             cond.append(
-                "instr(fold("
-                + ("title||' '||info||' '||body" if k == "q" else "models")
-                + "),?)"
+                "matches(title||' '||original_name||' '||variant||' '||coalesce(info,'')||' '||coalesce(body,''))"
             )
+        elif k == "model":
+            cond.append("instr(fold(models),?)")
             vals.append(v.casefold())
         else:
             cond.append(("cat" if k == "c" else k) + "=?")
@@ -1809,6 +1842,18 @@ def files():
     )
 
 
+@app.post("/vote/<int:i>")
+def vote(i):
+    if not g.user:
+        abort(403)
+    need("select id from files where id=?", i)
+    score = request.form.get("score", 0, int)
+    if score not in (-1, 1):
+        abort(400)
+    sql("insert or replace into file_votes values(?,?,?)", i, g.user["id"], score)
+    return jump("/f/" + str(i))
+
+
 @app.get("/f/<int:i>")
 def detail(i):
     f = need("select * from files where id=?", i)
@@ -1849,23 +1894,40 @@ def detail(i):
         if f["cat"] == 4 and f["music_dir"]
         else None
     )
+    if f["cat"] == 4:
+        comments = "/comments/" + str(i)
+        up, down = one(
+            """select count(case when score=1 then 1 end),count(case when score=-1 then 1 end)
+            from file_votes join users on voter=users.id where file=? and not blocked""",
+            i,
+        )
+        links.append((f"Комментарии [{room_count(comments)}]", url(comments)))
+        if g.v == "w":
+            links.append(("К мелодиям", music_back or url("/files", c=4)))
+        else:
+            links = links[1:]
+        path = music.directory(g.db, f["music_dir"])
+        return page(
+            f["title"],
+            links,
+            f"{kb(f['bytes'])} · Скачано {f['downloads']} · +{up}/−{down}"
+            if g.v == "w"
+            else "",
+            file=f,
+            track=f,
+            track_path=path["path"],
+            positive=up,
+            negative=down,
+            download_url=asset("/d/" + str(i) + "." + f["ext"]),
+            music_back=music_back,
+            back=music_back or url("/files", c=4),
+        )
     return page(
         f["title"],
         links,
-        " · ".join(
-            filter(
-                None,
-                [
-                    f["body"],
-                    kb(f["bytes"]),
-                    f["size"],
-                    f["info"],
-                ],
-            )
-        ),
+        " · ".join(filter(None, [f["body"], kb(f["bytes"]), f["size"], f["info"]])),
         file=f,
-        music_back=music_back,
-        back=music_back or url("/files", c=f["cat"]),
+        back=url("/files", c=f["cat"]),
     )
 
 
@@ -1939,7 +2001,10 @@ def download(i, ext):
     if ext != f["ext"]:
         abort(404)
     if request.method == "GET":
-        sql("update main.files set downloads=downloads+1 where id=?", i)
+        sql(
+            "update main.files set downloads=downloads+1,last_download=current_timestamp where id=?",
+            i,
+        )
     return send_file(
         path,
         mimetype=MIME[ext],
@@ -2261,6 +2326,7 @@ def community():
     )
 
 
+@app.route("/comments/<int:i>", methods=["GET", "POST"])
 @app.route("/guest", methods=["GET", "POST"])
 @app.route("/forum", methods=["GET", "POST"])
 @app.route("/topic/<int:i>", methods=["GET", "POST"])
@@ -2271,6 +2337,9 @@ def board(i=None):
     person = None
     intro = ""
     title = {"/forum": "Форум", "/guest": "Гостевая клуба"}.get(room)
+    comments = room.startswith("/comments/")
+    if comments:
+        title = "Комментарии · " + need("select title from files where id=?", i)[0][:35]
     if room.startswith("/topic"):
         title = need(
             "select text from posts join users on users.id=author where not blocked and posts.id=? and room='/forum'",
@@ -2301,6 +2370,8 @@ def board(i=None):
         offset(),
     ).fetchall()
     rows = []
+    if comments:
+        rows.append(("К файлу", url("/f/" + str(i))))
     if own:
         rows.append(("Мой кабинет", url("/account")))
     elif g.user and room.startswith("/user"):
@@ -2853,6 +2924,17 @@ def admin():
             session["admin"] = True
             return jump("/admin")
         return page("Администрирование", form=("Войти", [("pw", "Пароль")], "/admin"))
+    if "library" in request.args:
+        if request.method == "POST":
+            return music.organize(g.db)
+        return music.contents(
+            g.db,
+            request.args.get("mf", 0, int),
+            request.args.get("q", "")[:64],
+            offset(),
+        )
+    if "resources" in request.args:
+        return metrics.resources(g.db)
     if "music" in request.args and request.method == "POST":
         return music.handle()
     moby.attach(g.db)
@@ -3365,6 +3447,7 @@ def admin():
     return page(
         "Управление",
         admin_panel=True,
+        monitor=metrics.report(g.db),
         flow=request.args.get("upload", 0, int),
         music_sections=music.SECTIONS,
         music_tree=music.children(g.db, mf) if fc == 4 else [],

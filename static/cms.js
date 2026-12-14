@@ -459,3 +459,181 @@ if(music){
     status.textContent="Выберите следующий архив. Опубликованные файлы сохранены.";
   };
 }
+
+{
+  const el=id=>document.getElementById(id);
+  const api="/admin?v=h&library=1", create=el("new-folder"), filter=el("track-filter");
+  const modal=el("music-destination"), picker=modal.querySelector("select"), pathFilter=modal.querySelector("input");
+  const dirs=el("select-dirs"), files=el("select-files"), all=el("select-all-files");
+  let source=Number(new URLSearchParams(location.search).get("mf"))||0, start=0, query="", data, requestId=0;
+  let folders=[], tracks=[], index, children;
+  const expanded=new Set([0]);
+  function link(label,action){
+    const a=document.createElement("a");
+    a.href="#library";a.textContent=label;
+    a.onclick=e=>{e.preventDefault();action();};
+    return a;
+  }
+  function visit(id){
+    filter.reset();load(id);
+  }
+  function tree(){
+    const root=el("branches");
+    function branch(item){
+      const box=document.createElement("div"), sub=children.get(item.id);
+      const a=link(item.name,()=>visit(item.id));
+      if(item.id===source)a.setAttribute("aria-current","page");
+      if(sub){
+        const toggle=link(expanded.has(item.id)?"▾":"▸",()=>{
+          if(expanded.has(item.id))expanded.delete(item.id);else expanded.add(item.id);
+          tree();
+        });
+        toggle.setAttribute("aria-label","Развернуть или свернуть "+item.name);
+        box.append(toggle);
+      }else box.append("　");
+      box.append(a);
+      if(sub && expanded.has(item.id))for(const child of sub)box.append(branch(child));
+      return box;
+    }
+    root.replaceChildren(branch(index.get(0)));
+  }
+  function selected(){
+    const n=folders.filter(c=>c.checked).length, m=all.checked?data.total:tracks.filter(c=>c.checked).length;
+    el("selection").textContent="Выбрано папок · "+n+"   Файлов · "+m;
+    el("move").disabled=!(n+m);
+    for(const [master,group] of [[dirs,folders],[files,tracks]]){
+      master.checked=!!group.length&&group.every(c=>c.checked);
+      master.indeterminate=!master.checked&&group.some(c=>c.checked);
+      master.disabled=!group.length||(master===files&&all.checked);
+    }
+  }
+  function row(item,isDir){
+    const line=document.createElement("div"), check=document.createElement("input"), size=document.createElement("small");
+    const name=isDir?item.name:item.title+"."+item.ext;
+    check.type="checkbox";check.value=item.id;check.setAttribute("aria-label",name);
+    check.onchange=selected;
+    (isDir?folders:tracks).push(check);
+    const a=link(name,()=>visit(item.id));
+    if(!isDir){a.href="/f/"+item.id+"?v=h";a.onclick=null;a.target="_blank";}
+    const icon=document.createElement("img");
+    icon.src=isDir?"/static/categories/folder.png":"/static/i4.png";icon.alt="";
+    size.textContent=isDir?(data.counts[item.id]||0)+" шт.":(item.restricted?"🔒 ":"")+(item.bytes/1024).toFixed(1)+" КБ";
+    line.append(check,icon,a,size);el("tracks").append(line);
+  }
+  function render(){
+    folders=[];tracks=[];all.checked=false;all.disabled=!data.total;
+    index=new Map([[0,{id:0,name:"Мелодии",path:"Мелодии"}]]);
+    children=new Map();
+    for(const d of data.dirs){
+      index.set(d.id,d);
+      if(!children.has(d.parent))children.set(d.parent,[]);
+      children.get(d.parent).push(d);
+    }
+    const crumbs=el("crumbs");crumbs.replaceChildren();
+    for(let d=index.get(source);d;d=index.get(d.parent)){
+      const id=d.id;expanded.add(id);
+      crumbs.prepend(link(d.name,()=>visit(id)));
+      if(id)crumbs.prepend(" / ");
+    }
+    el("rename-folder").hidden=!source;
+    el("delete-folder").hidden=!source||query!==""||!!children.get(source)||!!data.total;
+    tree();
+    el("tracks").replaceChildren();
+    if(!query)for(const d of children.get(source)||[])row(d,true);
+    for(const f of data.files)row(f,false);
+    if(!folders.length&&!tracks.length)el("tracks").textContent=query?"Файлы не найдены":"Папка пуста";
+    el("file-total").textContent="("+data.total+")";
+    el("library-manager").href="/admin?fc=4&mf="+source+"#manager";
+    const pages=el("track-pages");pages.replaceChildren();
+    if(start)pages.append(link("← Назад",()=>load(source,start-50,query)));
+    if(data.total)pages.append((start+1)+"–"+(start+tracks.length)+" из "+data.total+" · "+(data.volume/1048576).toFixed(2)+" МиБ");
+    if(start+50<data.total)pages.append(link("Дальше →",()=>load(source,start+50,query)));
+    selected();
+  }
+  async function load(id,offset=0,q="",message=""){
+    const token=++requestId;
+    try{
+      const response=await fetch(api+"&"+new URLSearchParams({mf:id,p:offset,q}));
+      const payload=await response.json();
+      if(token!==requestId)return;
+      if(!response.ok)throw Error(payload.error);
+      source=id;start=offset;query=q;data=payload;
+      render();el("library-status").textContent=message;
+    }catch(e){el("library-status").textContent="Не удалось открыть папку. "+e.message;}
+  }
+  async function update(params){
+    const target=modal.open?modal.querySelector("[role=alert]"):el("library-status");
+    try{
+      const response=await fetch(api,{method:"POST",body:new URLSearchParams({...params,source,csrf:create.elements.csrf.value})});
+      const answer=await response.json();
+      if(!response.ok)throw Error(answer.error);
+      modal.close();create.reset();filter.reset();
+      const messages={move:"Перенос завершён.",create:"Папка создана.",rename:"Название изменено.",delete:"Пустая папка удалена."};
+      await load(answer.parent??source,0,"",messages[params.action]);
+    }catch(e){target.textContent=e.message;}
+  }
+  el("rename-folder").onclick=e=>{
+    e.preventDefault();
+    const name=prompt("Новое название папки",data.current.name);
+    if(name&&name!==data.current.name)update({action:"rename",name});
+  };
+  el("delete-folder").onclick=e=>{
+    e.preventDefault();
+    if(confirm("Удалить пустую папку «"+data.current.name+"»?"))update({action:"delete"});
+  };
+  create.onsubmit=e=>{e.preventDefault();update({action:"create",name:create.elements.name.value});};
+  filter.onsubmit=e=>{e.preventDefault();load(source,0,filter.elements.q.value.trim());};
+  dirs.onchange=()=>{for(const c of folders)c.checked=dirs.checked;selected();};
+  files.onchange=()=>{for(const c of tracks)c.checked=files.checked;selected();};
+  all.onchange=()=>{for(const c of tracks)c.checked=c.disabled=all.checked;selected();};
+  const ids=list=>list.filter(c=>c.checked).map(c=>Number(c.value));
+  el("move").onclick=()=>{
+    modal.querySelector("[role=alert]").textContent="";
+    el("move-summary").textContent=el("selection").textContent+" из «"+(data.current.path||"Мелодии")+"»";
+    const excluded=new Set(ids(folders));
+    const choices=[];
+    function walk(id){
+      if(excluded.has(id))return;
+      if(id!==source)choices.push(index.get(id));
+      for(const d of children.get(id)||[])walk(d.id);
+    }
+    walk(0);
+    pathFilter.value="";
+    pathFilter.oninput=()=>{
+      const q=pathFilter.value.toLowerCase();
+      picker.replaceChildren(...choices.filter(d=>d.path.toLowerCase().includes(q)).map(d=>new Option(d.path,d.id)));
+      picker.selectedIndex=-1;el("confirm-move").disabled=true;
+    };
+    pathFilter.oninput();modal.showModal();
+  };
+  picker.onchange=()=>{el("confirm-move").disabled=picker.selectedIndex<0;};
+  el("cancel-move").onclick=()=>modal.close();
+  el("confirm-move").onclick=()=>update({action:"move",dirs:JSON.stringify(ids(folders)),files:JSON.stringify(ids(tracks)),target:picker.value,all:all.checked?"1":"0",q:query});
+  const activate=()=>{if(location.hash==="#library")load(source);};
+  window.addEventListener("hashchange",activate);activate();
+}
+
+{
+  let sample, pending=false;
+  async function probe(){
+    if(pending||document.hidden||document.getElementById("dashboard").hidden)return;
+    pending=true;
+    const set=(id,value)=>{document.getElementById(id).textContent=value;};
+    try{
+      const response=await fetch("/admin?v=h&resources=1",{cache:"no-store"});
+      const h=await response.json();
+      if(!h.total)throw Error();
+      const mib=n=>Math.round(n/1048576), gib=n=>(n/1073741824).toFixed(1);
+      set("mem",h.ram==null?"—":mib(h.ram)+(h.limit?" / "+mib(h.limit):"")+" МиБ");
+      set("disk",gib(h.free)+" / "+gib(h.total)+" ГиБ");
+      set("dbsize",(h.db/1048576).toFixed(1)+" МиБ");
+      if(h.cpu==null)set("cpu","—");
+      else if(sample&&h.at>sample.at&&h.cpu>=sample.cpu)set("cpu",((h.cpu-sample.cpu)/(h.at-sample.at)/10000).toFixed(1)+"%");
+      sample=h;
+      set("probe","Контейнер · 100% = одно ядро · "+new Date().toLocaleTimeString());
+    }catch{set("probe","Не удалось обновить показатели");}
+    finally{pending=false;}
+  }
+  window.addEventListener("hashchange",probe);
+  probe();setTimeout(probe,1200);setInterval(probe,10000);
+}

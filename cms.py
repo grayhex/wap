@@ -63,6 +63,7 @@ def online(db):
             current_app.secret_key.encode(), raw.encode(), hashlib.sha256
         ).hexdigest()
         key = "u" + str(uid) if uid else guest
+        g.audience = key
         row = db.execute("select seen from visits where visitor=?", (key,)).fetchone()
         if not row or row[0] < now - 30:
             db.execute(
