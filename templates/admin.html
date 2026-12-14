@@ -1,5 +1,6 @@
 <div class="bar"><button id="toggle-nav" type="button" aria-controls="sidebar" aria-expanded="false">☰ Меню</button><h1>Управление <span id="current-panel"></span></h1><a href="/">Открыть сайт</a>{{logout()}}</div>
 {% macro action(op,i=0) %}{{csrf()}}<input type="hidden" name="op" value="{{op}}"><input type="hidden" name="id" value="{{i}}">{% endmacro %}
+{% macro translate() %}<div class="translator"><button type="button" class="sub translate">Перевести на русский</button> <small>EN → RU · Текст будет отправлен в MyMemory</small><span role="status"></span></div>{% endmacro %}
 {% macro select(key,chosen=0) %}<select name="{{key}}" aria-label="Категория">{% for c in cats %}<option value="{{c.id}}" {{'selected' if chosen==c.id}}>{{c.name}}</option>{% endfor %}</select>{% endmacro %}
 {% macro access(obj=none) %}<label><input type="checkbox" name="restricted" {{'checked' if obj and obj.restricted}}> Только участникам</label>{% endmacro %}
 {% macro layout(mode='') %}<select name="layout" aria-label="Представление раздела">{% if not mode %}<option value="">Оставить порядок раздела</option>{% endif %}{% for key,label in [('standard','Файлы и папки'),('flat','Один каталог'),('alpha','По формату и алфавиту'),('games','Игры по жанрам'),('genres','По жанрам')] %}<option value="{{key}}" {{'selected' if mode==key}}>{{label}}</option>{% endfor %}</select>{% endmacro %}
@@ -96,7 +97,7 @@
 {% if f.ext in ['png','jpg','jpeg','gif','mp3','mid','amr','mmf','wav'] %}<a class="adapt" data-id="{{f.id}}" data-name="{{f.title}}" href="#{{'wall' if f.ext in ['png','jpg','jpeg','gif'] else 'tone'}}">Адаптировать</a>{% endif %}
 <details><summary>Изменить</summary><form method="post" enctype="multipart/form-data" class="stack">{{action('edit',f.id)}}
 <label>Название<input name="title" maxlength="70" required value="{{f.title}}"></label>
-<label>Описание<textarea name="body" maxlength="3000">{{f.body}}</textarea></label><label>Перенести в раздел{{select('cat',f.cat)}}</label>{{access(f)}}
+<label>Описание<textarea name="body" maxlength="3000">{{f.body}}</textarea></label>{% if f.ext=="jar" %}{{translate()}}{% endif %}<label>Перенести в раздел{{select('cat',f.cat)}}</label>{{access(f)}}
 <label>Жанр или подкатегория<input name="genre" list="genres{{f.cat}}" maxlength="40" value="{{f.genre}}"></label>{% if f.ext=='jar' %}
 <label>Экран<input name="size" value="{{f.size}}" placeholder="240x320"></label>{% if f.screen_source %}<label><input type="checkbox" name="confirm_screen"> Подтвердить экран ({{'JARchive · SHA-256' if f.screen_source=='hash' else 'по файлу'}})</label>{% endif %}<label>Версия или модель<input name="variant" maxlength="60" value="{{f.variant}}"></label>
 <div class="attached">{% for pic in attached if pic.file==f.id %}<a href="/image/{{pic.id}}" target="_blank"><img loading="lazy" src="/image/{{pic.id}}" alt="Скриншот"></a>{% endfor %}</div>{{pictures(true)}}{% endif %}<button>Сохранить</button></form>

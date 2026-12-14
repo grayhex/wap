@@ -408,7 +408,7 @@ h2 a:visited {
   text-decoration: none;
 }
 .entry,
-.single div > a {
+.single div:not(.gc-row) > a {
   display: block;
   text-align: left;
   padding: 0.32em 0.36em;
@@ -418,7 +418,7 @@ h2 a:visited {
   text-decoration: none;
 }
 .entry:hover,
-.single div > a:hover {
+.single div:not(.gc-row) > a:hover {
   background: var(--strip);
   text-decoration: underline;
   color: var(--link);
@@ -706,3 +706,5 @@ html.gray {
 .gc-meta{background:var(--panel);border-bottom:1px dotted var(--rule)}
 .software .gc-desc{padding:7px;line-height:1.45}
 .software .gc-download{background:#256c42;color:white}
+.line a img:not(.gc-preview),.quick img {display:inline-block;vertical-align:middle;margin:0 4px 0 0}
+.gc-row {text-align:left}

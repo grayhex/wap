@@ -17,6 +17,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from werkzeug.exceptions import BadRequest
 
 import cms
+import translations
 
 ROOT = Path(os.getenv("GAME_QUEUE", Path(os.getenv("DATA", "data")) / "queue"))
 FIELDS = {
@@ -48,6 +49,7 @@ INCLUDE = {
 def attach(db):
     ROOT.mkdir(exist_ok=True, parents=True)
     db.execute("attach database ? as staging", (str(ROOT / "moby.sqlite"),))
+    translations.init(db)
     db.execute("""create table if not exists staging.jobs(
      file integer primary key, title text, hash text, query text, fields text, replace_old integer,
      state text, result text, token text, created integer)""")
@@ -67,10 +69,13 @@ def queue(db, ids, fields, query="", overwrite=False):
         ).fetchone()
         if not f:
             raise BadRequest("Игра не найдена")
-        if db.execute(
-            "select 1 from staging.jobs where file=? and state in ('waiting','ready')",
-            (i,),
-        ).fetchone():
+        if (
+            not re.fullmatch(r"#[0-9]+", query)
+            and db.execute(
+                "select 1 from staging.jobs where file=? and state in ('waiting','ready')",
+                (i,),
+            ).fetchone()
+        ):
             continue
         db.execute("delete from staging.shots where file=?", (i,))
         db.execute(
@@ -84,7 +89,10 @@ def queue(db, ids, fields, query="", overwrite=False):
 def summary(db, offset):
     counts = dict(db.execute("select state,count(*) from staging.jobs group by state"))
     rows = db.execute(
-        """select * from staging.jobs where state!='waiting'
+        """select j.*, (select group_concat(distinct coalesce(nullif(v.original_name,''),nullif(v.variant,'')||'.jar'))
+        from files v where v.ext='jar' and v.cat=f.cat and v.genre=f.genre and fold(v.title)=fold(f.title)
+        and publisher(v.info)=publisher(f.info)) filenames
+      from staging.jobs j left join files f on f.id=j.file and f.hash=j.hash where state!='waiting'
       order by state='ready' desc,created limit 20 offset ?""",
         (offset,),
     )
@@ -134,6 +142,7 @@ def publish(db, i=None):
         replace = r["replace_old"]
         if data.get("body") and (
             replace
+            or data.get("replace_body")
             or not any(
                 db.execute("select body from files where id=?", (k,)).fetchone()[0]
                 for k in ids
@@ -169,7 +178,11 @@ def publish(db, i=None):
             old = db.execute(
                 "select moby_id,facts from game_info where file=?", (k,)
             ).fetchone()
-            facts = data.get("facts", {})
+            facts = dict(data.get("facts", {}))
+            if data.get("genres"):
+                facts["genres"] = data["genres"]
+            if data.get("developers"):
+                facts["developers"] = data["developers"]
             if old and old[0] == data["id"]:
                 previous = json.loads(old[1])
                 facts = previous | facts if replace else facts | previous
@@ -264,6 +277,7 @@ def lookup(key, platform, job):
             clean(d.get("company_name") or d.get("name") if isinstance(d, dict) else d)
             for d in game.get("developers") or []
         ]
+        out["developers"] = list(dict.fromkeys(n[:100] for n in names if n))[:6]
         out["facts"] = {
             k: v
             for k, v in {
@@ -279,7 +293,8 @@ def lookup(key, platform, job):
         out["body"] = clean(game.get("description"))[:3000]
     if "genre" in selected:
         names = [g.get("name") for g in game.get("genres") or []]
-        out["genre"] = next((GENRE[n] for n in names if n in GENRE), "")
+        out["genres"] = list(dict.fromkeys(GENRE[n] for n in names if n in GENRE))
+        out["genre"] = next(iter(out["genres"]), "")
     shots = []
     if "images" in selected:
         for group in game.get("screenshots") or []:
@@ -357,13 +372,20 @@ def process(db, key, platform):
 
 def worker(config):
     platform = None
+    next_lookup = 0
     with closing(sqlite3.connect(":memory:", timeout=15)) as db:
         db.row_factory = sqlite3.Row
         attach(db)
         while True:
             try:
-                key = config.read_text().strip()
-                delay, platform = process(db, key, platform) if key else (5, platform)
+                translations.process(db, fetch)
+                if time.monotonic() >= next_lookup:
+                    key = config.read_text().strip()
+                    delay, platform = (
+                        process(db, key, platform) if key else (5, platform)
+                    )
+                    next_lookup = time.monotonic() + delay
+                delay = 2
             except (OSError, sqlite3.Error):
                 delay = 10
             time.sleep(delay)

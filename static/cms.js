@@ -40,13 +40,16 @@ function updateSelection(){
   currentPage.checked=n>0&&n===entries.length;
   currentPage.indeterminate=n>0&&n<entries.length;
   for(const item of entries)item.disabled=whole.checked;
-  javaForm.elements.query.disabled=whole.checked||n!==1;
+  javaForm.elements.moby_id.disabled=whole.checked||n!==1;
+  javaForm.elements.query.disabled=whole.checked||n!==1||!!javaForm.elements.moby_id.value.trim();
   javaForm.querySelector("[value=lookup]").disabled=(!whole.checked&&!n)||!entries.length||!javaForm.querySelector("[name=fields]:checked");
   document.querySelector("#jar-count").textContent=whole.checked?"На всех страницах":"Отмечено · "+n;
 }
 currentPage.onchange=()=>{for(const item of entries)item.checked=currentPage.checked;};
 javaForm.onchange=updateSelection;
+javaForm.elements.moby_id.oninput=updateSelection;
 javaForm.onsubmit=e=>{
+  if(!javaForm.elements.moby_id.disabled && javaForm.elements.moby_id.value && !confirm("Искать по ID? Если для этой игры есть черновик, он будет заменён."))e.preventDefault();
   if(whole.checked&&!confirm("Запросить данные MobyGames для всех игр по фильтру на всех страницах?"))e.preventDefault();
 };
 updateSelection();
@@ -56,6 +59,9 @@ document.querySelector("#cancel-waiting")?.addEventListener("submit",e=>{
 document.querySelector("#apply-ready")?.addEventListener("submit",e=>{
   if(!confirm("Применить все готовые карточки на всех страницах с выбранными при запросе настройками?"))e.preventDefault();
 });
+for(const form of document.querySelectorAll("[data-replace-draft]")){
+  form.onsubmit=()=>confirm("Заменить этот черновик новым запросом по ID?");
+}
 const wall=document.querySelector("#wall form"), canvas=wall.querySelector("canvas"),ctx=canvas.getContext("2d");
 const original=new Image();
 let frame,sourceURL;
@@ -310,4 +316,57 @@ if(commands){
       if(!confirm(target+"\n"+what+"?"))event.preventDefault();
     }
   });
+}
+
+for(const button of document.querySelectorAll("button.translate")){
+  const form=button.form, body=form.elements.body;
+  const panel=button.parentElement, status=panel.querySelector("[role=status]");
+  button.onclick=async()=>{
+    const source=body.value.trim();
+    if(!source || source.length>3000){
+      status.textContent="Введите описание до 3000 символов.";
+      return;
+    }
+    button.disabled=true;
+    panel.querySelector(".translation-preview")?.remove();
+    status.textContent="Переводим…";
+    try{
+      const data=new URLSearchParams({op:"translate",csrf:form.elements.csrf.value,body:source});
+      const start=await fetch("/admin?v=h",{method:"POST",body:data});
+      if(!start.ok)throw new Error();
+      const {id}=await start.json();
+      for(let i=0;i<60;i++){
+        await new Promise(resolve=>setTimeout(resolve,2000));
+        const res=await fetch("/admin?v=h&translation="+encodeURIComponent(id));
+        if(!res.ok)throw new Error();
+        const {result,error}=await res.json();
+        if(error){status.textContent=error;return;}
+        if(!result)continue;
+        status.textContent="Проверьте перевод перед сохранением.";
+        const box=document.createElement("div"), preview=document.createElement("textarea");
+        box.className="translation-preview";
+        preview.value=result;
+        preview.rows=6;
+        preview.setAttribute("aria-label","Перевод");
+        const use=document.createElement("button");
+        use.type="button";
+        use.textContent="Подставить перевод";
+        use.onclick=()=>{
+          if(!preview.value.trim()||preview.value.length>3000){
+            status.textContent="Нужно от 1 до 3000 символов. Сократите перевод.";
+            return;
+          }
+          if(body.value.trim()!==source&&!confirm("Текст изменился. Заменить его переводом?"))return;
+          body.value=preview.value;
+          status.textContent=form.classList.contains("draft")?"Сохраните черновик перед публикацией.":"Сохраните изменения файла.";
+          box.remove();
+        };
+        box.append(preview,use);
+        panel.append(box);
+        return;
+      }
+      status.textContent="Ответ задерживается. Нажмите ещё раз для проверки.";
+    }catch{status.textContent="Перевод недоступен. Исходный текст сохранён.";}
+    finally{button.disabled=false;}
+  };
 }

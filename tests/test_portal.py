@@ -523,6 +523,46 @@ class Portal(unittest.TestCase):
                 icon = Path("static/categories") / f"{sections.icon(name)}.{suffix}"
                 self.assertTrue(icon.is_file(), icon)
 
+    def test_translation_queue(self):
+        from contextlib import closing
+
+        import moby
+        import translations
+
+        self.admin()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(moby, "ROOT", Path(tmp)),
+            closing(connect()) as db,
+        ):
+            moby.attach(db)
+            body = "Find a key. " * 56
+            self.assertTrue(
+                all(len(c.encode()) <= 500 for c in translations.chunks("Тест. " * 300))
+            )
+            self.assertEqual(" ".join(translations.chunks(body)), body.strip())
+            submitted = self.post("/admin", op="translate", body=body)
+            path = "/admin?translation=" + submitted.json["id"]
+            self.assertFalse(app.test_client().get(path).is_json)
+            self.assertIsNone(self.client.get(path).json["result"])
+
+            def fetch(url, limit):
+                self.assertIn("langpair=en%7Cru", url)
+                return '{"responseStatus":200,"responseData":{"translatedText":"Найдите ключ"}}'
+
+            translations.process(db, fetch)
+            self.assertIn("Найдите ключ", self.client.get(path).json["result"])
+            self.post("/admin", op="translate", body=body)
+            translations.process(
+                db, lambda *_: self.fail("cached result requested twice")
+            )
+            job = self.post("/admin", op="translate", body="other")
+            translations.process(db, lambda *_: '{"quotaFinished":true}')
+            self.assertIn(
+                "Лимит",
+                self.client.get("/admin?translation=" + job.json["id"]).json["error"],
+            )
+
     def test_moby_j2me_review(self):
         from contextlib import closing
 
@@ -537,9 +577,9 @@ class Portal(unittest.TestCase):
             "game_id": 32953,
             "title": "Darkest Fear",
             "platforms": [{"platform_id": 45, "release_date": "2005-12-15"}],
-            "genres": [{"name": "Adventure"}],
+            "genres": [{"name": "Adventure"}, {"name": "Arcade"}],
             "moby_score": 7.2,
-            "developers": [{"company_name": "Rovio"}],
+            "developers": [{"company_name": "Rovio"}, {"name": "Other, Inc."}],
             "description": "<p>" + "Описание " * 120 + "Конец текста</p>",
             "screenshots": [
                 {
@@ -568,7 +608,7 @@ class Portal(unittest.TestCase):
                     op="lookup",
                     jars=11,
                     fields=list(moby.FIELDS),
-                    query="#32953",
+                    moby_id="32953",
                     overwrite=1,
                 )
                 self.assertEqual(r.status_code, 303)
@@ -601,6 +641,17 @@ class Portal(unittest.TestCase):
                 self.assertEqual(
                     self.client.get("/admin?preview=11").mimetype, "image/jpeg"
                 )
+                token = db.execute(
+                    "select token from staging.jobs where file=11"
+                ).fetchone()[0]
+                text = "Перевод " + "Описание " * 80 + "Конец текста"
+                self.assertEqual(
+                    self.post(
+                        "/admin", op="moby_text", id=11, token=token, body=text
+                    ).status_code,
+                    303,
+                )
+                self.assertNotIn("Перевод", self.client.get("/f/11").text)
                 applied = self.post("/admin", op="moby_publish")
                 self.assertEqual(applied.status_code, 303)
                 self.assertIn(
@@ -611,6 +662,21 @@ class Portal(unittest.TestCase):
                     self.assertIn("MobyGames #32953", card.text)
                     self.assertIn("2005-12-15", card.text)
                     self.assertIn("Rovio", card.text)
+                    self.assertIn("Перевод", card.text)
+                    self.assertIn("tag=arcade", card.text)
+                    self.assertIn("tag=adventure", card.text)
+                    devs = re.findall(r"dev=([a-f0-9]{16})", card.text)
+                    self.assertEqual(len(set(devs)), 2)
+                    for key in [
+                        "tag=arcade",
+                        "tag=adventure",
+                        *("dev=" + d for d in devs),
+                    ]:
+                        listing = self.client.get(f"/files?c=1&v={version}&{key}")
+                        self.assertIn("/f/11?", listing.text)
+                    self.assertNotIn(
+                        "/f/11?", self.client.get("/files?c=1&dev=unknown").text
+                    )
                     self.assertIn("/image/", card.text)
                     self.assertIn("Описание", card.text)
                     self.assertIn("Читать полностью", card.text)
@@ -620,6 +686,9 @@ class Portal(unittest.TestCase):
                     self.assertIn("Свернуть", full.text)
                     if version == "x":
                         ET.fromstring(full.data)
+                wml = self.client.get("/f/11?v=w").text
+                self.assertIn("tag=adventure", wml)
+                self.assertIn("dev=", wml)
                 self.assertIn("genre=adventure", self.client.get("/files?c=1").text)
                 self.post(
                     "/admin",
@@ -1011,6 +1080,7 @@ class Portal(unittest.TestCase):
             patch.object(moby, "ROOT", Path(tmp)),
         ):
             query = "/admin?jc=1&jg=Тест"
+            self.assertIn("128x160.jar", self.client.get(query).text)
             self.assertEqual(self.client.get(query).text.count('name="jars"'), 50)
             self.post("/admin", op="moby_key", key="test")
             r = self.post(query, op="lookup", jars=ids[:16], fields=["facts"])
