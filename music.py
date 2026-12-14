@@ -2,6 +2,7 @@
 
 import fcntl
 import hashlib
+import json
 import re
 import shutil
 import stat
@@ -305,3 +306,147 @@ def handle():
         raise BadRequest("Проверьте ZIP, метод сжатия и кодировку имён") from None
     except OSError:
         return {"error": "Ошибка чтения или записи. Проверьте свободное место."}, 507
+
+
+def directory(db, node):
+    if node and not 0 < node < 2**63:
+        raise BadRequest("Недопустимый номер папки.")
+    if not node:
+        return {"id": 0, "name": "Мелодии", "path": "", "parent": 0}
+    row = db.execute("select * from music_dirs where id=?", (node,)).fetchone()
+    if not row:
+        raise BadRequest("Папка не найдена. Обновите список.")
+    return dict(row)
+
+
+def contents(db, node, query, start):
+    current = directory(db, node)
+    where = """ from files where cat=4 and music_dir is ?
+        and instr(fold(title||' '||original_name),?)"""
+    args = (node or None, query.casefold())
+    total, volume = db.execute("select count(*),sum(bytes)" + where, args).fetchone()
+    files = db.execute(
+        "select id,title,ext,bytes,restricted"
+        + where
+        + " order by fold(title),id limit 50 offset ?",
+        (*args, start),
+    )
+    return {
+        "current": current,
+        "total": total,
+        "volume": volume or 0,
+        "files": [dict(r) for r in files],
+        "dirs": [
+            dict(r)
+            for r in db.execute(
+                "select id,name,parent,path from music_dirs order by fold(name)"
+            )
+        ],
+        "counts": {str(r["id"]): r["n"] for r in children(db, node)},
+    }
+
+
+def rebuild_paths(db):
+    db.execute("""with recursive paths(id,path) as (
+        select id,name from music_dirs where parent=0 union all
+        select d.id,p.path||' / '||d.name from music_dirs d join paths p on d.parent=p.id)
+        update music_dirs set path=(select path from paths where paths.id=music_dirs.id)""")
+
+
+def organize(db):
+    """Only direct children of the open folder can be moved in one operation."""
+    db.execute("begin immediate")
+    node = directory(db, request.form.get("source", -1, int))
+    parent = node["id"]
+    action = request.form.get("action")
+    if action in ("rename", "delete") and not parent:
+        raise BadRequest("Корень изменить нельзя.")
+    if action == "delete":
+        if db.execute(
+            "select 1 from music_dirs where parent=? union all select 1 from files where music_dir=? limit 1",
+            (parent, parent),
+        ).fetchone():
+            raise BadRequest("Удалить можно только пустую папку.")
+        db.execute("delete from music_dirs where id=?", (parent,))
+        return {"ok": True, "parent": node["parent"]}
+    if action in ("create", "rename"):
+        container = parent if action == "create" else node["parent"]
+        name = request.form.get("name", "").strip()
+        if (
+            not name
+            or len(name) > 80
+            or len(parts_of(name)) != 1
+            or "/" in name
+            or "\\" in name
+        ):
+            raise BadRequest("Укажите одно название до 80 символов без разделителей.")
+        name = parts_of(name)[0]
+        if db.execute(
+            "select 1 from music_dirs where parent=? and name=?", (container, name)
+        ).fetchone():
+            raise BadRequest("Такая папка уже есть.")
+        if action == "rename":
+            db.execute("update music_dirs set name=? where id=?", (name, parent))
+            rebuild_paths(db)
+            return {"ok": True}
+        db.execute(
+            "insert into music_dirs(parent,name,path) values(?,?,?)",
+            (parent, name, (node["path"] + " / " if parent else "") + name),
+        )
+    elif action == "move":
+        target = directory(db, request.form.get("target", -1, int))
+        dest = target["id"]
+        if dest == parent:
+            raise BadRequest("Выберите другую папку.")
+
+        def ids(key):
+            try:
+                values = json.loads(request.form.get(key, "[]"))
+            except ValueError:
+                raise BadRequest("Проверьте выбор.") from None
+            if not isinstance(values, list) or any(
+                type(i) is not int or not 0 < i < 2**63 for i in values
+            ):
+                raise BadRequest("Проверьте выбор.")
+            return set(values)
+
+        dirs, files = ids("dirs"), ids("files")
+        all_files = request.form.get("all") == "1"
+        if not (dirs or files or all_files):
+            raise BadRequest("Выберите папки или файлы.")
+        ancestor = target
+        while ancestor["id"]:
+            if ancestor["id"] in dirs:
+                raise BadRequest("Нельзя переместить папку в себя или в её подпапку.")
+            ancestor = directory(db, ancestor["parent"])
+        for i in dirs:
+            child = directory(db, i)
+            if child["parent"] != parent:
+                raise BadRequest("Состав папки изменился. Обновите список.")
+            if db.execute(
+                "select 1 from music_dirs where parent=? and name=?",
+                (dest, child["name"]),
+            ).fetchone():
+                raise BadRequest(
+                    "В месте назначения уже есть папка «" + child["name"] + "»."
+                )
+            db.execute("update music_dirs set parent=? where id=?", (dest, i))
+        if dirs:
+            rebuild_paths(db)
+        move = "update files set music_dir=? where cat=4 and music_dir is ?"
+        if all_files:
+            query = request.form.get("q", "")[:64].casefold()
+            db.execute(
+                move + " and instr(fold(title||' '||original_name),?)",
+                (dest or None, parent or None, query),
+            )
+        elif files:
+            changed = db.executemany(
+                move + " and id=?", ((dest or None, parent or None, i) for i in files)
+            )
+            if changed.rowcount != len(files):
+                raise BadRequest("Состав папки изменился. Обновите список.")
+    else:
+        raise BadRequest("Неизвестная операция.")
+    db.execute("update categories set layout='music' where id=4")
+    return {"ok": True}

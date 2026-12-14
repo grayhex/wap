@@ -1,0 +1,18 @@
+<section id="library">
+<div class="dash-head"><h2>Папки мелодий</h2><a href="/admin?upload=4#upload">Импорт ZIP</a></div>
+<div class="library-tools"><form id="new-folder">{{csrf()}}<input name="name" required maxlength="80" placeholder="Название папки" aria-label="Новая папка"><button>+ Создать</button></form>
+<form id="track-filter"><input type="search" name="q" maxlength="64" placeholder="Файлы в этой папке" aria-label="Найти файл"><button>Найти</button></form></div>
+<div class="location"><div id="crumbs"></div><a href="#library" id="rename-folder" hidden>Переименовать</a><a href="#library" id="delete-folder" hidden>Удалить пустую</a></div>
+<div class="explorer">
+<div id="branches" aria-label="Дерево каталогов"></div>
+<div class="pane">
+<div class="library-tools"><label><input id="select-dirs" type="checkbox">Папки</label><label><input id="select-files" type="checkbox">Файлы страницы</label><label><input id="select-all-files" type="checkbox">Все файлы <span id="file-total"></span></label></div>
+<div id="tracks"></div><div class="library-tools" id="track-pages"></div>
+</div></div>
+<div class="library-tools transfer"><strong id="selection"></strong><button id="move" disabled>Перенести…</button><a id="library-manager">Редактировать файлы →</a></div>
+<p role="status" id="library-status"></p>
+<dialog id="music-destination"><h3>Куда перенести?</h3><p id="move-summary"></p>
+<input type="search" placeholder="Фильтр по пути" aria-label="Фильтр по пути"><select size="10" aria-label="Папка назначения"></select>
+<div class="library-tools"><button id="confirm-move">Перенести сюда</button><button id="cancel-move">Отмена</button></div>
+<p role="alert"></p></dialog>
+</section>

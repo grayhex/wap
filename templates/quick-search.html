@@ -1,0 +1,10 @@
+{% if scope is defined and not game_cat %}
+<form class="book-search" action="/files" method="get"><p>
+<input type="hidden" name="v" value="{{g.v}}"/>
+{% if g.view %}<input type="hidden" name="view" value="1"/>{% endif %}
+{% if g.ticket %}<input type="hidden" name="s" value="{{g.ticket}}"/>{% endif %}
+{% if not graphics %}<input type="hidden" name="lite" value="1"/>{% endif %}
+{% if scope %}<input type="hidden" name="c" value="{{scope.id}}"/>{{scope.name|xmltext}} · <a href="{{u('/search')}}">По всему сайту</a><br/>{% endif %}
+<input type="text" name="q" value="{{request.args.get('q','')[:48]|xmltext}}" size="13" maxlength="48"/> <input type="submit" value="Найти"/>
+</p></form>
+{% endif %}

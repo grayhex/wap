@@ -756,6 +756,155 @@ class Portal(unittest.TestCase):
             data, [("Цитата", "А Б", "https://xn--80abh7bk0c.xn--p1ai/quote/1")]
         )
 
+    def test_library_moves_are_atomic(self):
+        import music
+
+        endpoint = "/admin?library=1"
+        self.assertFalse(self.client.get(endpoint).is_json)
+        self.admin()
+        self.assertEqual(
+            self.client.post(
+                endpoint, data={"action": "create", "source": 0, "name": "X"}
+            ).status_code,
+            403,
+        )
+        with connect() as db:
+            layout = db.execute("select layout from categories where id=4").fetchone()[
+                0
+            ]
+            root = music.folder(db, ["MIDI"])
+            film = music.folder(db, ["MIDI", "Кино"])
+            tv = music.folder(db, ["MIDI", "Кино", "ТВ"])
+            pop = music.folder(db, ["MIDI", "Поп"])
+            for i in range(55):
+                db.execute(
+                    "insert into files(cat,title,hash,ext,bytes,music_dir) values(4,?,?,'mid',3,?)",
+                    (f"Трек {i}", f"test-move-{i}", root),
+                )
+
+        def cleanup():
+            with connect() as db:
+                db.execute("delete from files where hash like 'test-move-%'")
+                db.execute("delete from music_dirs")
+                db.execute("update categories set layout=? where id=4", (layout,))
+
+        self.addCleanup(cleanup)
+        self.assertEqual(
+            self.post(endpoint, action="create", source=root, name="Жанры").status_code,
+            200,
+        )
+        browser = self.client.get(endpoint + f"&mf={root}").json
+        target = next(d["id"] for d in browser["dirs"] if d["name"] == "Жанры")
+        ids = [f["id"] for f in browser["files"][:2]]
+        self.assertEqual((len(browser["files"]), browser["total"]), (50, 55))
+
+        def move(src, dest, **kwargs):
+            return self.post(
+                endpoint, action="move", source=src, target=dest, **kwargs
+            ).status_code
+
+        self.assertEqual(move(root, tv, dirs=str([film])), 400)
+        self.assertEqual(move(root, target, dirs=str([film]), files="[1]"), 400)
+        self.assertEqual(move(root, target, dirs=str([film, pop]), files=str(ids)), 200)
+        with connect() as db:
+            self.assertEqual(
+                music.directory(db, tv)["path"], "MIDI / Жанры / Кино / ТВ"
+            )
+        self.assertEqual(move(target, root, dirs=str([pop]), files=str(ids[:1])), 200)
+        self.assertEqual(move(root, target, all="1", q="трЕК"), 200)
+        self.assertEqual(self.client.get(endpoint + f"&mf={target}").json["total"], 55)
+        self.assertEqual(
+            self.post(endpoint, action="create", source=root, name="Кино").status_code,
+            200,
+        )
+        self.assertEqual(move(target, root, dirs=str([film])), 400)
+
+        self.assertEqual(
+            self.post(endpoint, action="delete", source=target).status_code, 400
+        )
+        self.assertEqual(
+            self.post(
+                endpoint, action="rename", source=film, name="Сериалы"
+            ).status_code,
+            200,
+        )
+        with connect() as db:
+            self.assertEqual(
+                music.directory(db, tv)["path"], "MIDI / Жанры / Сериалы / ТВ"
+            )
+        self.assertEqual(
+            self.post(endpoint, action="delete", source=tv).json["parent"], film
+        )
+
+    def test_track_search_votes_and_monitor(self):
+        with connect() as db:
+            db.execute(
+                "insert into files(cat,title,original_name,hash,ext,bytes,variant,info,body) values(4,'Мелодия','Бумер_тема.mid','test-search1','mid',1,'','','')"
+            )
+            db.execute(
+                "insert into files(cat,title,original_name,hash,ext,bytes,variant,info,body) values(1,'Игра','Darkest_Fear.jar','test-search2','jar',1,'','','')"
+            )
+            before = db.execute(
+                "select coalesce(sum(visitors),0) from daily"
+            ).fetchone()[0]
+
+        def cleanup():
+            with connect() as db:
+                db.execute("delete from files where hash like 'test-search%'")
+
+        self.addCleanup(cleanup)
+        guest = app.test_client()
+        for v in "hxw":
+
+            def find(cat, q, v=v):
+                return guest.get(
+                    "/files",
+                    query_string={"v": v, "q": q, "c": cat},
+                    headers={"User-Agent": "test-analytics-device"},
+                ).text
+
+            self.assertIn("Игра", find(1, "darkest fear"))
+            self.assertIn("Мелодия", find(4, "БУМЕР"))
+            self.assertNotIn("Мелодия", find(1, "Бумер"))
+        with connect() as db:
+            self.assertEqual(
+                db.execute("select sum(visitors) from daily").fetchone()[0], before + 1
+            )
+            fid = db.execute(
+                "select id from files where cat=4 and ext='mid' and music_dir is null order by id limit 1"
+            ).fetchone()[0]
+        self.assertFalse(guest.get("/admin?resources=1").is_json)
+        self.assertEqual(guest.post(f"/vote/{fid}", data={"score": 1}).status_code, 403)
+        self.register()
+        self.client.get(f"/f/{fid}?v=x")
+        for score in [1, -1]:
+            self.assertEqual(self.post(f"/vote/{fid}", score=score).status_code, 303)
+        self.assertEqual(
+            self.post(f"/comments/{fid}", msg="Тест мелодии").status_code, 303
+        )
+        with self.client.get(f"/d/{fid}.mid") as r:
+            self.assertEqual(r.status_code, 200)
+        page = self.client.get(f"/f/{fid}?v=x").data
+        ET.fromstring(page)
+        self.assertIn("Комментарии [1]", page.decode())
+        self.assertIn("Последняя загрузка", page.decode())
+        self.assertIn("Тест мелодии", self.client.get(f"/comments/{fid}").text)
+        with connect() as db:
+            self.assertEqual(
+                tuple(
+                    db.execute(
+                        "select count(*),sum(score) from file_votes where file=?",
+                        (fid,),
+                    ).fetchone()
+                ),
+                (1, -1),
+            )
+            self.assertGreater(
+                db.execute("select sum(traffic) from daily").fetchone()[0], 0
+            )
+        self.admin()
+        self.assertGreater(self.client.get("/admin?resources=1").json["total"], 0)
+
     def test_music_collection(self):
         import music
 

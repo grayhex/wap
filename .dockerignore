@@ -27,3 +27,4 @@ reader/build.sh
 !chat.py
 !phones.py
 !sections.py
+!metrics.py

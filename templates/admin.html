@@ -15,6 +15,7 @@
 {{navitem('dashboard','Обзор','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z')}}
 <small>Контент</small>
 {{navitem('upload','Загрузка','M12 16V3m-6 6 6-6 6 6M3 14v6h18v-6')}}{{navitem('manager','Файлы','M2 5h8l2 3h10v12H2zM2 11h20',storage.n)}}
+{{navitem('library','Папки мелодий','M2 5h8l2 3h10v12H2zM6 14h12M6 17h8')}}
 <div class="tree"><a href="/admin?bq=#manager">Библиотека · {{stats.books}}</a>{% for c in cats %}<details {{'open' if fc==c.id}}><summary>{{c.name}} <small>{{c.builds}}</small></summary>
 <a href="/admin?fc={{c.id}}#manager">Все файлы</a>
 {% for b in branches if b.cat==c.id and (c.id in (1,2,4,5,8) or b.genre!='Прочее') %}<a href="{{u('/admin',fc=c.id,fg=b.genre)}}#manager">{{b.genre}} · {{b.n}}</a>{% endfor %}
@@ -27,12 +28,14 @@
 </nav>
 {% if results %}<details open><summary>Отчёт · {{results|length}}</summary>
 <div class="report">{% for r in results %}<div>{{r}}</div>{% endfor %}</div></details>{% endif %}
+{% include "library.html" %}
 <section id="dashboard">
 <div class="dash-head"><h2>Панель управления</h2><a href="#upload">＋ Добавить файлы</a></div>
 <div class="metrics">
 {% for href,name,n in [('manager','Файлы',storage.n),('books','Книги',stats.books),('editor','Публикации',stats.articles),('members','Пользователи',stats.users)] %}
 <a href="{{'/admin?bq=#manager' if href=='books' else '#'~href}}">{{name}}<strong>{{n}}</strong></a>{% endfor %}
 </div>
+{% include "monitor.html" %}
 <div class="dash-grid">
 <div><h3>Последние файлы</h3>
 {% for f in latest %}<a class="recent" href="{{u('/f/'~f.id)}}"><b>{{f.ext|upper}}</b><span>{{f.title}}</span><small>{{(f.bytes/1024)|round(1)}} КБ</small></a>{% else %}В каталоге пока нет файлов.{% endfor %}
@@ -82,7 +85,7 @@
 <details id="manager" {{'open' if 'p' in request.args or fc or fq or book_mode}}><summary>Менеджер контента</summary>
 <div class="file-tabs"><a href="/admin#manager" {{'aria-current=page' if not book_mode}}>Файлы · {{storage.n}}</a><a href="/admin?bq=#manager" {{'aria-current=page' if book_mode}}>Книги · {{stats.books}}</a></div>
 {% if book_mode %}{% include 'admin-books.html' %}{% else %}
-{% if fc==4 %}<div class="music-tree"><a href="/admin?upload=4#upload">Импорт коллекции</a>
+{% if fc==4 %}<div class="music-tree"><a href="/admin?mf={{mf}}#library">Управление папками</a> · <a href="/admin?upload=4#upload">Импорт коллекции</a>
 {% if music_node %}<b>{{music_node.path}}</b> <a href="/admin?fc=4&amp;mf={{music_node.parent}}#manager">← Вверх</a>{% endif %}
 <div>{% for d in music_tree %}<a href="/admin?fc=4&amp;mf={{d.id}}#manager">{{d.name}} ({{d.n}})</a>{% endfor %}</div></div>{% endif %}
 <form action="/admin#manager">{% if mf %}<input type="hidden" name="mf" value="{{mf}}">{% endif %}<input type="search" name="fq" maxlength="48" value="{{fq}}" placeholder="Название или версия"><select name="fc"><option value="">Все разделы</option>{% for c in cats %}<option value="{{c.id}}" {{'selected' if c.id==fc}}>{{c.name}} ({{c.builds}})</option>{% endfor %}</select><select name="fg" aria-label="Подкатегория"><option value="">Все жанры и подкатегории</option>{% for b in branches|selectattr('cat','equalto',fc) if fc %}<option {{'selected' if b.genre==fg}} value="{{b.genre}}">{{b.genre}} ({{b.n}})</option>{% endfor %}{% if not fc %}{% for b in branches|unique(attribute='genre') %}<option {{'selected' if b.genre==fg}}>{{b.genre}}</option>{% endfor %}{% endif %}</select><select name="fx"><option value="">Все форматы</option>{% for item in tree|unique(attribute='ext') %}<option value="{{item.ext}}" {{'selected' if fx==item.ext}}>{{item.ext|upper}}</option>{% endfor %}</select><button>Найти</button></form>
