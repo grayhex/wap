@@ -1,51 +1,77 @@
 """Real connectionless WSP requests through bearerbox and wapbox."""
 
+import json
 import socket
+import sqlite3
 import sys
+from pathlib import Path
 
 
-def probe(domain, gateway):
+def live_paths(db):
+    """Only probe objects currently visible to anonymous WAP visitors."""
+    paths = []
+    public = """ from files f join categories c on c.id=f.cat
+        where f.restricted=0 and c.restricted=0 and """
+    image = db.execute(
+        "select f.id" + public + "f.preview and f.cat=5 order by f.id limit 1"
+    ).fetchone()
+    if image:
+        paths.extend(
+            [
+                f"/pic/{image[0]}.wbmp",
+                f"/pic/{image[0]}.wbmp?ot=715",
+                f"/f/{image[0]}?v=w",
+            ]
+        )
+    operator = db.execute("select min(id) from operators").fetchone()[0]
+    if operator is not None:
+        paths.append(f"/operator/{operator}.wbmp")
+    hidden = {r[0] for r in db.execute("select kind from hidden_feeds")}
+    for kind in ("weather", "news", "stars", "jokes", "bash"):
+        if kind not in hidden:
+            paths.append(f"/feeds/{kind}?v=w")
+    visible = {r[0] for r in db.execute("select id from categories where restricted=0")}
+    if 1 in visible:
+        paths.append("/files?v=w&c=1")
+    if 4 in visible:
+        paths.extend(
+            ["/files?v=w&c=4&folder=0", "/search?v=w&c=4", "/folders?v=w&c=4&ext=mid"]
+        )
+        audio = db.execute(
+            "select f.id" + public + "f.cat=4 order by f.id limit 1"
+        ).fetchone()
+        if audio:
+            paths.append(f"/f/{audio[0]}?v=w")
+    return paths
+
+
+def probe(domain, gateway, extra=()):
+    paths = [
+        "/?v=w",
+        "/community?v=w",
+        "/static/wap.wbmp",
+        "/static/get.wbmp",
+        "/search?v=w",
+        "/guest?v=w",
+        "/books?v=w",
+        "/books?v=w&by=author",
+        "/books?v=w&by=title",
+        "/feeds?v=w",
+        "/static/categories/arcade.wbmp",
+        "/files?v=w",
+        "/chat?v=w",
+        "/login?v=w",
+        "/journal?v=w",
+        "/people?v=w",
+        "/tools?v=w",
+        "/tools/phones?v=w",
+        "/tools/sms?v=w",
+        "/tools/logo?v=w",
+        *extra,
+    ]
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.settimeout(4)
-        for tid, path in enumerate(
-            [
-                "/?v=w",
-                "/community?v=w",
-                "/static/wap.wbmp",
-                "/static/get.wbmp",
-                "/pic/12.wbmp",
-                "/pic/12.wbmp?ot=715",
-                "/search?v=w",
-                "/f/12?v=w",
-                "/guest?v=w",
-                "/books?v=w",
-                "/books?v=w&by=author",
-                "/books?v=w&by=title",
-                "/feeds?v=w",
-                "/feeds/weather?v=w",
-                "/feeds/news?v=w",
-                "/feeds/stars?v=w",
-                "/feeds/jokes?v=w",
-                "/feeds/bash?v=w",
-                "/files?v=w&c=1",
-                "/files?v=w&c=4&folder=0",
-                "/f/10?v=w",
-                "/search?v=w&c=4",
-                "/static/categories/arcade.wbmp",
-                "/operator/1.wbmp",
-                "/files?v=w",
-                "/chat?v=w",
-                "/login?v=w",
-                "/journal?v=w",
-                "/people?v=w",
-                "/tools?v=w",
-                "/tools/phones?v=w",
-                "/tools/sms?v=w",
-                "/tools/logo?v=w",
-                "/folders?v=w&c=4&ext=mid",
-            ],
-            1,
-        ):
+        for tid, path in enumerate(paths, 1):
             url = ("http://" + domain + path).encode()
             if len(url) > 127:
                 raise ValueError("Use a shorter domain for this probe")
@@ -53,8 +79,11 @@ def probe(domain, gateway):
             accept = b"\x80\xa1" if image else b"\x80\x94"
             sock.sendto(bytes([tid, 64, len(url)]) + url + accept, (gateway, 9200))
             data = sock.recv(8192)
-            print(path, len(data))
-            assert data[:3] == bytes([tid, 4, 32])
+            print(path, len(data), flush=True)
+            if data[:3] != bytes([tid, 4, 32]):
+                raise AssertionError(
+                    f"{path}: expected WSP {tid:02x}0420, got {data[:3].hex()}"
+                )
             if image:
                 # Decode the WSP uintvar header length before inspecting the WBMP payload.
                 length = 0
@@ -76,4 +105,14 @@ def probe(domain, gateway):
 
 
 if __name__ == "__main__":
-    probe(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "127.0.0.1")
+    if sys.argv[1] == "--catalog":
+        with sqlite3.connect(
+            Path(sys.argv[2]).resolve().as_uri() + "?mode=ro", uri=True
+        ) as db:
+            print(json.dumps(live_paths(db)))
+    else:
+        probe(
+            sys.argv[1],
+            sys.argv[2] if len(sys.argv) > 2 else "127.0.0.1",
+            json.loads(sys.argv[3]) if len(sys.argv) > 3 else (),
+        )
