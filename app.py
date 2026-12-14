@@ -33,6 +33,7 @@ import books
 import branding
 import chat
 import cms
+import directories
 import feeds
 import logos
 import metrics
@@ -54,6 +55,7 @@ from catalog import (
     SEED,
     add,
     compatible_models,
+    file_limit,
     metadata,
     refresh_seed_brand,
 )
@@ -201,6 +203,9 @@ def init():
             db.execute("""create trigger remove_comments after delete on files begin
                 delete from posts where room='/comments/'||old.id; end""")
             db.execute("pragma user_version=18")
+        if db.execute("pragma user_version").fetchone()[0] < 19:
+            directories.migrate(db)
+            db.execute("pragma user_version=19")
         feeds.export(db)
 
 
@@ -608,6 +613,14 @@ def page(title, rows=(), note="", form=None, **data):
         )
 
     data["custom_logo"] = bool(one("select 1 from settings where key='logo_h'"))
+    if (
+        request.endpoint == "detail"
+        and (entry := data.get("software"))
+        and entry["music_dir"]
+    ):
+        data["music_back"] = data["back"] = url(
+            "/files", c=entry["cat"], folder=entry["music_dir"]
+        )
     if g.v != "w":
         data.setdefault("back", back_link())
         if g.v == "x" and request.endpoint == "detail":
@@ -1590,50 +1603,94 @@ def folders():
     )
 
 
-def music_page():
-    folder = request.args.get("folder", 0, int)
-    node = need("select * from music_dirs where id=?", folder) if folder else None
-    dirs = music.children(g.db, folder)
-    direct = one(
-        "select count(*) from files where cat=4 and music_dir is ?", folder or None
-    )[0]
+def tree_page(section, title):
+    books_mode = section == 0
+
+    def location(node):
+        return (
+            url("/books", by="folders", node=node)
+            if books_mode
+            else url("/files", c=section, folder=node)
+        )
+
+    folder = request.args.get("node" if books_mode else "folder", 0, int)
+    node = (
+        need("select * from music_dirs where id=? and section=?", folder, section)
+        if folder
+        else None
+    )
+    dirs = directories.children(g.db, folder, section)
+    if books_mode:
+        source = " from books where music_dir is ?"
+        args = (folder or None,)
+        columns = "id,title,author"
+        ordering = "book_sort(author),book_sort(title)"
+    else:
+        source = " from files where cat=? and music_dir is ?"
+        args = (section, folder or None)
+        columns = "id,title,bytes,ext,preview,size,screen_source,cat"
+        ordering = {"top": "downloads desc", "new": "id desc"}.get(
+            default_order(section), "fold(title)"
+        )
+    direct = one("select count(*)" + source, *args)[0]
     if node and not dirs and not direct:
         abort(404)
-    title = node["name"] if node else "Мелодии"
+    if node:
+        title = node["name"]
     total = direct + sum(d["n"] for d in dirs)
     n = 4 if g.v == "w" else 15
     start = offset()
     links = [
-        (f"{d['name']} [{d['n']}]", url("/files", c=4, folder=d["id"]))
+        (f"{d['name'][:42] if g.v == 'w' else d['name']} [{d['n']}]", location(d["id"]))
         for d in dirs[start : start + n]
     ]
     tracks = {}
     if len(links) < n:
-        order = {"top": "downloads desc", "new": "id desc"}.get(
-            default_order(4), "fold(title)"
-        )
         for f in sql(
-            f"select id,title,bytes,ext from files where cat=4 and music_dir is ? order by {order},id limit ? offset ?",
-            folder or None,
+            "select "
+            + columns
+            + source
+            + " order by "
+            + ordering
+            + ",id limit ? offset ?",
+            *args,
             n - len(links),
             max(0, start - len(dirs)),
         ):
-            href = url("/f/" + str(f["id"]))
-            tracks[href] = f
-            links.append((f["title"][:36] if g.v == "w" else f["title"], href))
-    more(
-        links, range(max(0, len(dirs) + direct - start)), n, {"c": 4, "folder": folder}
+            href = url(("/books/" if books_mode else "/f/") + str(f["id"]))
+            label = f["title"]
+            if books_mode:
+                if f["author"]:
+                    label += " · " + f["author"]
+            else:
+                tracks[href] = f
+            links.append((label[:36] if g.v == "w" else label, href))
+    params = (
+        {"by": "folders", "node": folder}
+        if books_mode
+        else {"c": section, "folder": folder}
     )
-    back = url("/files", c=4, folder=node["parent"]) if node else url("/files")
-    if not node:
-        links.append(("Все мелодии", url("/files", c=4, all=1)))
-    if g.v == "w" and node:
+    more(links, range(max(0, len(dirs) + direct - start)), n, params)
+    back = (
+        location(max(0, node["parent"]))
+        if node
+        else url("/books" if books_mode else "/files")
+    )
+    if not node and section:
+        if section == 4:
+            links.append(("Все мелодии", url("/files", c=4, all=1)))
+        else:
+            links.append(("Обычный каталог", url("/files", c=section, browse=1)))
+    if g.v == "w":
         links.append(("Вверх", back))
     return page(
         f"{title[:32] if g.v == 'w' else title} [{total}]",
         links,
         tracks=tracks,
-        topics={},
+        topics={
+            location(d["id"]): directories.icon(d["name"], section)
+            for d in dirs[start : start + n]
+        },
         music_back=back,
         back=back,
     )
@@ -1682,13 +1739,23 @@ def files():
     if "c" in args:
         cat = need("select * from categories where id=?", args["c"])
         if (
-            cat["id"] == 4
-            and (cat["layout"] == "music" or "folder" in request.args)
-            and set(args) == {"c"}
+            set(args) == {"c"}
+            and not any(request.args.get(k) for k in ("dev", "tag", "browse"))
+            and (
+                "folder" in request.args
+                or cat["layout"] == "music"
+                or (
+                    cat["id"] != 4
+                    and one(
+                        "select 1 from files where cat=? and music_dir is not null limit 1",
+                        cat["id"],
+                    )
+                )
+            )
             and "all" not in request.args
             and not request.args.get("genre")
         ):
-            return music_page()
+            return tree_page(cat["id"], cat["name"])
         if (
             cat["layout"] == "games"
             or request.args.get("dev")
@@ -1871,7 +1938,9 @@ def detail(i):
             f,
             [f],
             f["body"],
-            url("/files", c=f["cat"]),
+            url("/files", c=f["cat"], folder=f["music_dir"])
+            if f["music_dir"]
+            else url("/files", c=f["cat"]),
             photos,
             request.args.get("shot", 0, int) % max(1, len(photos)),
         )
@@ -1890,9 +1959,7 @@ def detail(i):
     links = [(a, asset(b) if b.startswith(("/d/", "/pic/")) else b) for a, b in links]
     links += star_link("file", i)
     music_back = (
-        url("/files", c=4, folder=f["music_dir"])
-        if f["cat"] == 4 and f["music_dir"]
-        else None
+        url("/files", c=f["cat"], folder=f["music_dir"]) if f["music_dir"] else None
     )
     if f["cat"] == 4:
         comments = "/comments/" + str(i)
@@ -1906,7 +1973,7 @@ def detail(i):
             links.append(("К мелодиям", music_back or url("/files", c=4)))
         else:
             links = links[1:]
-        path = music.directory(g.db, f["music_dir"])
+        path = directories.directory(g.db, f["music_dir"])
         return page(
             f["title"],
             links,
@@ -1925,9 +1992,14 @@ def detail(i):
     return page(
         f["title"],
         links,
-        " · ".join(filter(None, [f["body"], kb(f["bytes"]), f["size"], f["info"]])),
+        " · ".join(
+            filter(
+                None, [f["body"], kb(f["bytes"]), f["size"], f["info"], f["variant"]]
+            )
+        ),
         file=f,
-        back=url("/files", c=f["cat"]),
+        music_back=music_back,
+        back=music_back or url("/files", c=f["cat"]),
     )
 
 
@@ -2662,24 +2734,7 @@ def library():
     g.db.create_function("initial", 1, books.initial)
     n = 2 if g.v == "w" else 14
     if mode == "folders":
-        folders = sql(
-            "select min(id),collection,count(*) from books where collection!='' group by collection order by book_sort(collection) limit ? offset ?",
-            n + 1,
-            offset(),
-        ).fetchall()
-        return page(
-            "Папки",
-            more(
-                [
-                    (f"{folder} [{num}]", url("/books", folder=i))
-                    for i, folder, num in folders[:n]
-                ],
-                folders,
-                n,
-                {"by": "folders"},
-            )
-            + [("К книгам", url("/books"))],
-        )
+        return tree_page(0, "Папки")
     if mode in ("author", "title") and not letter and not q:
         field = mode
         count = "count(distinct fold(author))" if mode == "author" else "count(*)"
@@ -2819,6 +2874,8 @@ def book_card(i):
         )
     if b["author"]:
         rows.append(("Книги автора", url("/books", author=i)))
+    if b["music_dir"]:
+        rows.append(("К папке", url("/books", by="folders", node=b["music_dir"])))
     rows += star_link("book", i)
     rows.append(("В библиотеку", url("/books")))
     return page(b["title"], rows, note, icons=[5, 1, 2, 11, 7, 5] if g.v == "x" else [])
@@ -2925,13 +2982,16 @@ def admin():
             return jump("/admin")
         return page("Администрирование", form=("Войти", [("pw", "Пароль")], "/admin"))
     if "library" in request.args:
+        section = request.args.get("section", 4, int)
+        directories.name_for(g.db, section)
         if request.method == "POST":
-            return music.organize(g.db)
-        return music.contents(
+            return directories.organize(g.db, section)
+        return directories.contents(
             g.db,
             request.args.get("mf", 0, int),
             request.args.get("q", "")[:64],
             offset(),
+            section,
         )
     if "resources" in request.args:
         return metrics.resources(g.db)
@@ -2959,8 +3019,13 @@ def admin():
     fg = request.args.get("fg", "").strip()[:40]
     where += " and (?='' or genre=?)"
     args = (fc, fc, fq.casefold(), fx, fx, fg, fg)
-    mf = request.args.get("mf", 0, int) if fc == 4 else 0
+    focus = request.args.get("file_id", type=int)
+    if focus:
+        where += " and id=?"
+        args += (focus,)
+    mf = request.args.get("mf", 0, int) if fc else 0
     if mf:
+        directories.directory(g.db, mf, fc)
         where += " and music_dir in (with recursive branch(id) as (select ? union all select d.id from music_dirs d join branch b on d.parent=b.id) select id from branch)"
         args += (mf,)
     jc = request.args.get("jc", 1, int)
@@ -3182,6 +3247,41 @@ def admin():
                 i,
             )
             cms.images(g.db, "article", i)
+        elif op == "release":
+            sql("begin immediate")
+            old = need("select * from files where id=?", i)
+            if old["hash"] != request.form.get("expected"):
+                abort(400, "Карточка уже обновлена. Откройте её заново.")
+            upload = request.files.get("release")
+            name = directories.parts_of(upload.filename)[-1] if upload else ""
+            ext = old["ext"]
+            if (
+                ext not in ("jar", "sis", "sisx", "zip")
+                or Path(name).suffix.lower() != "." + ext
+            ):
+                abort(400, "Выберите файл того же формата")
+            limit = file_limit(ext)
+            raw = upload.read(limit + 1)
+            if not raw or len(raw) > limit:
+                abort(400, "Проверьте размер файла")
+            if add(g.db, old["cat"], name, raw, replace_id=i) == "Дубликат":
+                abort(400, "Этот файл уже есть в каталоге")
+            if ext == "jar":
+                variants.enrich(g.db, i, raw, name)
+            else:
+                sql(
+                    "update files set size=?,models=?,screen_source=?,variant=? where id=?",
+                    old["size"],
+                    old["models"],
+                    old["screen_source"],
+                    request.form.get("version", "").strip()[:60]
+                    or Path(name).stem[:60],
+                    i,
+                )
+            g.setdefault("removed", []).append(old["hash"])
+            return redirect(
+                url("/admin", fc=old["cat"], file_id=i, updated=1) + "#manager", 303
+            )
         elif op in ("batch", "unpublish", "edit"):
             ids = request.form.getlist("selected", type=int) if op == "batch" else [i]
             command = value("command") if op == "batch" else op
@@ -3318,6 +3418,9 @@ def admin():
                 request.form.get("genre", "").strip()[:40],
                 cms.access(),
                 request.form.get("game", "").strip()[:70],
+                preserve=bool(request.form.get("preserve")),
+                package=bool(request.form.get("package")),
+                prefix=request.form.get("prefix", "").strip(),
                 from_folders=kind == 4 and request.form.get("layout") == "genres",
             )
         elif op == "theme":
@@ -3328,19 +3431,27 @@ def admin():
             return redirect("/admin#theme-panel", 303)
         elif op in ("books", "move_books"):
             folder = (
-                value("collection", 40)
+                value("collection", 1024)
                 if request.form.get("collection", "").strip()
                 else ""
             )
             if op == "books":
-                results = books.publish(g.db, request.files.getlist("books"), folder)
+                results = books.publish(
+                    g.db,
+                    request.files.getlist("books"),
+                    folder,
+                    bool(request.form.get("preserve")),
+                )
             else:
                 ids = request.form.getlist("selected", type=int)
                 if not 1 <= len(ids) <= 20:
                     abort(400, "Отметьте книги на странице")
+                target = directories.folder(
+                    g.db, directories.parts_of(folder) if folder else [], 0
+                )
                 g.db.executemany(
-                    "update books set collection=? where id=?",
-                    [(folder, x) for x in ids],
+                    "update books set music_dir=? where id=?",
+                    [(target, x) for x in ids],
                 )
         elif op == "book":
             sql(
@@ -3427,7 +3538,7 @@ def admin():
                 url(
                     "/admin",
                     bp=request.args.get("bp", 0, int),
-                    bc=request.args.get("bc", "")[:40],
+                    bc=request.args.get("bc", "")[:1024],
                     bs=request.args.get("bs", "new"),
                     bq=request.args.get("bq", "")[:50],
                 )
@@ -3438,7 +3549,7 @@ def admin():
             return redirect(url("/admin", p=offset()), 303)
     bq = request.args.get("bq", "").strip()[:50]
     bp = max(0, request.args.get("bp", 0, int))
-    bc = request.args.get("bc", "")[:40]
+    bc = request.args.get("bc", "")[:1024]
     bs = request.args.get("bs", "new")
     sort = {"author": "fold(author),fold(title),id", "title": "fold(title),id"}.get(
         bs, "id desc"
@@ -3450,10 +3561,19 @@ def admin():
         monitor=metrics.report(g.db),
         flow=request.args.get("upload", 0, int),
         music_sections=music.SECTIONS,
-        music_tree=music.children(g.db, mf) if fc == 4 else [],
+        preset_paths=[
+            r[0]
+            for r in sql(
+                "select path from music_dirs where section=? order by path limit 500",
+                request.args.get("dest", request.args.get("upload", -1, int), int),
+            )
+        ]
+        if "upload" in request.args
+        else [],
+        music_tree=directories.children(g.db, mf, fc) if fc else [],
         music_mode=one("select layout from categories where id=4")[0] == "music",
         mf=mf,
-        music_node=one("select * from music_dirs where id=?", mf),
+        music_node=directories.directory(g.db, mf, fc) if mf else None,
         attached=sql(
             "select id,file from pictures where file in (select id"
             + where

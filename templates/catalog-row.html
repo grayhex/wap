@@ -1,5 +1,5 @@
 {% if tracks and href in tracks %}
-{% set f=tracks[href] %}<div class="line gc-row">{% if graphics %}<img src="/static/i4.png" width="16" height="16" alt=""/> {% endif %}<a href="{{href}}">{{label|xmltext}}</a><br/><a href="{{asset('/d/'~f.id~'.'~f.ext)}}">↓ {{'MIDI' if f.ext=='mid' else f.ext|upper}}</a> <span>{{kb(f.bytes)}}</span></div>
+{% set f=tracks[href] %}<div class="line gc-row">{% if graphics %}{% if f.preview %}<img class="gc-preview" src="{{asset('/preview/'~f.id)}}" width="{{56 if f.cat==5 else 32}}" alt=""/>{% else %}<img src="/static/i{{f.cat if f.cat<=8 else 12}}.png" width="16" height="16" alt=""/>{% endif %} {% endif %}<a href="{{href}}">{{label|xmltext}}</a><br/><a href="{{asset('/d/'~f.id~'.'~f.ext)}}">↓ {{'MIDI' if f.ext=='mid' else f.ext|upper}}</a> {% if f.ext=='jar' %}· <a href="{{asset('/d/'~f.id~'.jad')}}">JAD</a> {% endif %}<span>{{f.size}} {{kb(f.bytes)}}</span></div>
 {% elif game_rows and href in game_rows %}
 {% set item=game_rows[href] %}
 <div class="line gc-row">{% if graphics %}<img class="gc-preview" width="32" height="32" src="{{thumbs[href]}}" alt=""/>{% endif %}<a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}"><b>{{label|xmltext}}</b></a>

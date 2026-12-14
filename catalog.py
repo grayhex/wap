@@ -3,9 +3,11 @@
 import hashlib
 import io
 import os
+import stat
 import struct
 import tarfile
 import zipfile
+import zlib
 from pathlib import Path
 
 from PIL import Image
@@ -40,6 +42,10 @@ MIME = {
     "gif": "image/gif",
     "wbmp": "image/vnd.wap.wbmp",
     "thm": "application/vnd.eri.thm",
+    "nth": "application/vnd.nok-s40theme",
+    "sdt": "application/vnd.siemens.theme",
+    "utz": "application/vnd.uiq.thm",
+    "zip": "application/zip",
     "mp4": "video/mp4",
     "py": "application/octet-stream",
 }
@@ -56,12 +62,15 @@ MODELS = {
         "240x320",
         "jar jad mid amr imy mp3 thm gif png jpg jpeg 3gp mp4",
     ),
-    "Nokia 6230": ("128x128", "jar jad mid amr mp3 gif png jpg jpeg 3gp"),
-    "Nokia 5200": ("128x160", "jar jad mid amr mp3 gif png jpg jpeg 3gp"),
+    "Nokia 6230": ("128x128", "nth jar jad mid amr mp3 gif png jpg jpeg 3gp"),
+    "Nokia 5200": ("128x160", "nth jar jad mid amr mp3 gif png jpg jpeg 3gp"),
     "Nokia N70": ("176x208", "jar jad mid amr mp3 gif png jpg jpeg 3gp sis"),
-    "Nokia 6300": ("240x320", "jar jad mid mp3 gif png jpg jpeg 3gp mp4"),
+    "Nokia 6300": ("240x320", "nth jar jad mid mp3 gif png jpg jpeg 3gp mp4"),
     "Nokia N73": ("240x320", "jar jad mid mp3 gif png jpg jpeg 3gp mp4 sis sisx py"),
-    "Sony Ericsson K750": ("176x220", "jar jad mid amr imy mp3 gif png jpg jpeg 3gp"),
+    "Sony Ericsson K750": (
+        "176x220",
+        "thm jar jad mid amr imy mp3 gif png jpg jpeg 3gp",
+    ),
 }
 SEED = [
     (
@@ -124,8 +133,57 @@ def metadata(raw):
     return fields
 
 
+def file_limit(ext):
+    return (64 if ext in ("sis", "sisx", "zip") else 8) * 1024**2
+
+
+def check_package(raw, ext):
+    # Check names, limits and CRC without extracting packages to disk.
+    check(raw.startswith(b"PK\x03\x04"))
+    tail = raw[-65557:]
+    pos = tail.rfind(b"PK\x05\x06")
+    check(
+        pos >= 0
+        and pos + 22 <= len(tail)
+        and tail[pos - 20 : pos - 16] != b"PK\x06\x07"
+    )
+    check(
+        struct.unpack_from("<H", tail, pos + 10)[0] <= 4000
+        and struct.unpack_from("<I", tail, pos + 12)[0] <= 2 * 1024**2
+    )
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        check(
+            len(archive.filelist) <= 4000
+            and sum(i.file_size for i in archive.filelist) <= 192 * 1024**2
+        )
+        names = set()
+        for item in archive.filelist:
+            path = item.orig_filename.replace("\\", "/")
+            check(
+                not item.flag_bits & 1
+                and not path.startswith("/")
+                and ":" not in path
+                and ".." not in path.split("/")
+                and "\0" not in path
+                and stat.S_IFMT(item.external_attr >> 16)
+                in (0, stat.S_IFREG, stat.S_IFDIR)
+            )
+            if not item.is_dir():
+                names.add(Path(path).name.casefold())
+        check(names and all(item.compress_type in (0, 8) for item in archive.filelist))
+        check(archive.testzip() is None)
+        if ext == "nth":
+            check("theme_descriptor.xml" in names or "theme.xml" in names)
+        if ext == "utz":
+            check(any(n.endswith((".xml", ".mbm", ".mif", ".skn")) for n in names))
+        if ext == "sdt":
+            check(
+                any(n.endswith((".stc", ".col", ".xml", ".skt", ".scs")) for n in names)
+            )
+
+
 def inspect(raw, ext):
-    check(raw and len(raw) <= 8 * 1024**2 and ext in MIME)
+    check(raw and len(raw) <= file_limit(ext) and ext in MIME)
     pic = None
     size = ""
     info = ""
@@ -151,6 +209,10 @@ def inspect(raw, ext):
                 check(
                     len(z.filelist) < 2000
                     and sum(f.file_size for f in z.filelist) <= 32 * 1024**2
+                )
+                check(
+                    all(item.compress_type in (0, 8) for item in z.filelist)
+                    and z.testzip() is None
                 )
                 manifest = z.getinfo("META-INF/MANIFEST.MF")
                 check(
@@ -207,12 +269,37 @@ def inspect(raw, ext):
         )
     elif ext == "amr":
         check(raw.startswith(b"#!AMR\n") and len(raw) > 6)
+    elif ext in ("nth", "sdt", "utz", "zip"):
+        check_package(raw, ext)
+        info = {
+            "nth": "Nokia Series 40",
+            "sdt": "Siemens",
+            "utz": "Sony Ericsson UIQ",
+            "zip": "Пакет Symbian · ZIP",
+        }[ext]
+    elif ext in ("sis", "sisx"):
+        modern = raw.startswith(bytes.fromhex("7a1a2010"))
+        legacy = ext == "sis" and (
+            raw[8:12] == bytes.fromhex("19040010")
+            or raw.startswith(bytes.fromhex("19040010"))
+        )
+        check((modern or legacy) and len(raw) >= 16)
+        info = "Symbian 9+" if modern else "Symbian 6–8"
     elif ext == "thm":
         with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as t:
-            check(
-                all(m.isfile() and "/" not in m.name and "\\" not in m.name for m in t)
-                and "Theme.xml" in t.getnames()
-            )
+            found = False
+            for index, m in enumerate(t):
+                path = m.name.replace("\\", "/")
+                check(
+                    index < 2000
+                    and (m.isfile() or m.isdir())
+                    and not path.startswith("/")
+                    and ".." not in path.split("/")
+                    and ":" not in path
+                )
+                found |= m.isfile() and Path(path).name.casefold() == "theme.xml"
+            check(found)
+        info = "Sony Ericsson"
     elif ext in ("mp4", "3gp"):
         check(raw[4:8] == b"ftyp")
         pos = raw.find(b"tkhd")
@@ -228,8 +315,6 @@ def inspect(raw, ext):
                 {
                     "mp3": (b"ID3", b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"),
                     "mmf": b"MMMD",
-                    "sis": (bytes.fromhex("19040010"), bytes.fromhex("7a1a2010")),
-                    "sisx": bytes.fromhex("7a1a2010"),
                     "py": b"# PyS60",
                 }[ext]
             )
@@ -251,18 +336,18 @@ def compatible_models(cat, ext, size):
         if ext in formats.split()
         and (
             not size
-            or (cat != 5 and ext != "jar")
+            or (cat not in (5, 6) and ext != "jar")
             or screen == size
             or (ext == "wbmp" and m == "Alcatel OT 715" and size == "96x54")
         )
-        and (ext != "thm" or "K790" in m)
+        and (ext != "thm" or size or "K790" in m)
     )
     if size == "72x14" and ext == "wbmp":
         models = "Nokia 3310 (OTA);Siemens ME45 (просмотр);Alcatel OT 715 (просмотр)"
     return models
 
 
-def add(db, cat, name, raw, title="", body="", root=ROOT):
+def add(db, cat, name, raw, title="", body="", root=ROOT, *, replace_id=None):
     ext = Path(name).suffix.lower()[1:]
     check(ext != "py" or name == "dice.py" and raw == Path("seed/dice.py").read_bytes())
     digest = hashlib.sha256(raw).hexdigest()
@@ -280,6 +365,8 @@ def add(db, cat, name, raw, title="", body="", root=ROOT):
         EOFError,
         struct.error,
         zipfile.BadZipFile,
+        zlib.error,
+        NotImplementedError,
         tarfile.TarError,
         Image.DecompressionBombError,
         RuntimeError,
@@ -297,10 +384,41 @@ def add(db, cat, name, raw, title="", body="", root=ROOT):
     models = compatible_models(cat, ext, size)
     title = title or (info.split(" · ")[0] if ext == "jar" else Path(name).stem)
     check(title.strip())
-    db.execute(
-        "insert into files(cat,title,body,hash,ext,bytes,size,info,models,preview) values(?,?,?,?,?,?,?,?,?,?)",
-        (cat, title[:70], body, digest, ext, len(raw), size, info, models, bool(pic)),
-    )
+    if replace_id is not None:
+        check(
+            db.execute(
+                """update files set hash=?,bytes=?,info=?,preview=?,original_name=?,
+            size=?,models=?,screen_source='',variant=? where id=? and ext=?""",
+                (
+                    digest,
+                    len(raw),
+                    info,
+                    bool(pic),
+                    name,
+                    size,
+                    models,
+                    Path(name).stem[:60],
+                    replace_id,
+                    ext,
+                ),
+            ).rowcount
+        )
+    else:
+        db.execute(
+            "insert into files(cat,title,body,hash,ext,bytes,size,info,models,preview) values(?,?,?,?,?,?,?,?,?,?)",
+            (
+                cat,
+                title[:70],
+                body,
+                digest,
+                ext,
+                len(raw),
+                size,
+                info,
+                models,
+                bool(pic),
+            ),
+        )
     (root / digest).write_bytes(raw)
     if pic:
         (root / (digest + ".png")).write_bytes(pic)

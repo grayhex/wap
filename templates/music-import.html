@@ -1,13 +1,13 @@
-<form id="music-import" class="music-import">
+<form id="music-import" data-kind="{{flow}}" class="music-import">
 {{csrf()}}
-<h3>Коллекция MIDI и MMF</h3>
+<h3>Коллекция {{ {2:'Java ME',3:'Symbian',4:'MIDI и MMF',6:'тем'}[flow] }}</h3>
 <p>Один ZIP до 640 МиБ · до 40 000 записей · до 1 ГиБ после распаковки. Следующий архив дополнит те же папки.</p>
 <fieldset>
 <label class="drop"><b>Выбрать архив коллекции</b><input type="file" name="archive" accept=".zip" required></label>
 <div class="upload-fields">
-<label>Папка внутри MIDI или MMF<input type="text" list="music-sections" name="section" maxlength="160" placeholder="Как в архиве"><datalist id="music-sections">{% for section in music_sections %}<option value="{{section}}"></option>{% endfor %}</datalist></label>
+<label>{{'Папка внутри MIDI или MMF' if flow==4 else 'Папка назначения'}}<input type="text" list="music-sections" name="section" value="{{request.args.get('prefix','') if flow!=4 else ''}}" maxlength="1024" placeholder="Как в архиве"><datalist id="music-sections">{% for section in (music_sections if flow==4 else preset_paths) %}<option value="{{section}}"></option>{% endfor %}</datalist></label>
 <label>Имена без метки UTF-8<select name="encoding"><option value="cp866">DOS · CP866</option><option value="cp1251">Windows · CP1251</option><option value="utf-8">UTF-8</option></select></label></div>
-<small>Для MIDI/Исполнители/A/ABBA оставьте поле пустым. Если ZIP начинается с A/ABBA, укажите «Исполнители». Формат определяется по каждому файлу.</small>
+{% if flow==4 %}<small>Для MIDI/Исполнители/A/ABBA оставьте поле пустым. Если ZIP начинается с A/ABBA, укажите «Исполнители». Формат определяется по каждому файлу.</small>{% else %}<small>Сохраним дерево ZIP. Если папок нет, {{'определим платформу по формату темы' if flow==6 else 'сверим имена с каталогом программ'}}. {{'Вложенные ZIP останутся отдельными пакетами.' if flow==3}}</small>{% endif %}
 {{access()}}
 </fieldset>
 <progress max="1" value="0" hidden></progress>
@@ -20,5 +20,5 @@
 <button type="button" data-reset hidden>Закрыть архив</button>
 </div>
 <a class="music-errors" download="music-errors.txt" hidden>Скачать список отклонённых файлов</a>
-<a href="/admin#library">Открыть папки в менеджере</a>
+<a href="/admin?fc={{flow}}#library">Открыть папки в менеджере</a>
 </form>

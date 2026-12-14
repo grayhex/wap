@@ -15,7 +15,7 @@
 {{navitem('dashboard','Обзор','M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z')}}
 <small>Контент</small>
 {{navitem('upload','Загрузка','M12 16V3m-6 6 6-6 6 6M3 14v6h18v-6')}}{{navitem('manager','Файлы','M2 5h8l2 3h10v12H2zM2 11h20',storage.n)}}
-{{navitem('library','Папки мелодий','M2 5h8l2 3h10v12H2zM6 14h12M6 17h8')}}
+{{navitem('library','Папки загрузок','M2 5h8l2 3h10v12H2zM6 14h12M6 17h8')}}
 <div class="tree"><a href="/admin?bq=#manager">Библиотека · {{stats.books}}</a>{% for c in cats %}<details {{'open' if fc==c.id}}><summary>{{c.name}} <small>{{c.builds}}</small></summary>
 <a href="/admin?fc={{c.id}}#manager">Все файлы</a>
 {% for b in branches if b.cat==c.id and (c.id in (1,2,4,5,8) or b.genre!='Прочее') %}<a href="{{u('/admin',fc=c.id,fg=b.genre)}}#manager">{{b.genre}} · {{b.n}}</a>{% endfor %}
@@ -85,10 +85,10 @@
 <details id="manager" {{'open' if 'p' in request.args or fc or fq or book_mode}}><summary>Менеджер контента</summary>
 <div class="file-tabs"><a href="/admin#manager" {{'aria-current=page' if not book_mode}}>Файлы · {{storage.n}}</a><a href="/admin?bq=#manager" {{'aria-current=page' if book_mode}}>Книги · {{stats.books}}</a></div>
 {% if book_mode %}{% include 'admin-books.html' %}{% else %}
-{% if fc==4 %}<div class="music-tree"><a href="/admin?mf={{mf}}#library">Управление папками</a> · <a href="/admin?upload=4#upload">Импорт коллекции</a>
-{% if music_node %}<b>{{music_node.path}}</b> <a href="/admin?fc=4&amp;mf={{music_node.parent}}#manager">← Вверх</a>{% endif %}
-<div>{% for d in music_tree %}<a href="/admin?fc=4&amp;mf={{d.id}}#manager">{{d.name}} ({{d.n}})</a>{% endfor %}</div></div>{% endif %}
-<form action="/admin#manager">{% if mf %}<input type="hidden" name="mf" value="{{mf}}">{% endif %}<input type="search" name="fq" maxlength="48" value="{{fq}}" placeholder="Название или версия"><select name="fc"><option value="">Все разделы</option>{% for c in cats %}<option value="{{c.id}}" {{'selected' if c.id==fc}}>{{c.name}} ({{c.builds}})</option>{% endfor %}</select><select name="fg" aria-label="Подкатегория"><option value="">Все жанры и подкатегории</option>{% for b in branches|selectattr('cat','equalto',fc) if fc %}<option {{'selected' if b.genre==fg}} value="{{b.genre}}">{{b.genre}} ({{b.n}})</option>{% endfor %}{% if not fc %}{% for b in branches|unique(attribute='genre') %}<option {{'selected' if b.genre==fg}}>{{b.genre}}</option>{% endfor %}{% endif %}</select><select name="fx"><option value="">Все форматы</option>{% for item in tree|unique(attribute='ext') %}<option value="{{item.ext}}" {{'selected' if fx==item.ext}}>{{item.ext|upper}}</option>{% endfor %}</select><button>Найти</button></form>
+{% if fc %}<div class="music-tree"><a href="/admin?fc={{fc}}&amp;mf={{mf}}#library">Управление папками</a> · <a href="/admin?{{'upload' if fc<=8 else 'dest'}}={{fc}}&amp;prefix={{music_node.path|urlencode if music_node else ''}}#upload">Импорт коллекции</a>
+{% if music_node %}<b>{{music_node.path}}</b> <a href="/admin?fc={{fc}}&amp;mf={{music_node.parent}}#manager">← Вверх</a>{% endif %}
+<div>{% for d in music_tree %}<a href="/admin?fc={{fc}}&amp;mf={{d.id}}#manager">{{d.name}} ({{d.n}})</a>{% endfor %}</div></div>{% endif %}
+<form action="/admin#manager">{% if mf %}<input type="hidden" name="mf" value="{{mf}}">{% endif %}<input type="search" name="fq" maxlength="48" value="{{fq}}" placeholder="Название или версия"><select name="fc" id="file-category"><option value="">Все разделы</option>{% for c in cats %}<option value="{{c.id}}" {{'selected' if c.id==fc}}>{{c.name}} ({{c.builds}})</option>{% endfor %}</select><select name="fg" aria-label="Подкатегория"><option value="">Все жанры и подкатегории</option>{% for b in branches|selectattr('cat','equalto',fc) if fc %}<option {{'selected' if b.genre==fg}} value="{{b.genre}}">{{b.genre}} ({{b.n}})</option>{% endfor %}{% if not fc %}{% for b in branches|unique(attribute='genre') %}<option {{'selected' if b.genre==fg}}>{{b.genre}}</option>{% endfor %}{% endif %}</select><select name="fx"><option value="">Все форматы</option>{% for item in tree|unique(attribute='ext') %}<option value="{{item.ext}}" {{'selected' if fx==item.ext}}>{{item.ext|upper}}</option>{% endfor %}</select><button>Найти</button></form>
 {% if start %}<a href="{{u('/admin',p=start-24,fc=fc,fq=fq,fx=fx,fg=fg,mf=mf)}}#manager">← Назад</a>{% endif %}
 {% if start+24<count %}<a href="{{u('/admin',p=start+24,fc=fc,fq=fq,fx=fx,fg=fg,mf=mf)}}#manager">Дальше →</a>{% endif %}
 <form method="post" id="batch">{{action('batch')}}<label><input type="checkbox" id="checkpage"> Вся страница</label>
@@ -97,9 +97,10 @@
 <label id="destination">{{select('cat',fc)}}</label>
 <input id="subgroup" name="subgroup" list="genres{{fc or ''}}" maxlength="40" placeholder="Жанр или подкатегория"><span id="replacements"><input name="find" placeholder="Например, SEfan.RU" maxlength="70"><input name="replacement" placeholder="Пусто — удалить" maxlength="70"></span>
 <button>Применить</button></form>
+{% if request.args.get('updated') %}<p role="status">Версия обновлена. Ссылка на скачивание осталась прежней.</p>{% endif %}
 {% for f in library %}<article class="file-row">
 <label><input type="checkbox" name="selected" value="{{f.id}}" form="batch"> №{{f.id}}</label>
-{{thumb(f)}}<div><a href="{{u('/f/'~f.id)}}">{{f.title}}</a> · {{f.ext|upper}} {{'≈' if f.screen_source}}{{f.size}} · {{(f.bytes/1024)|round(1)}} КБ<br><small>{{cats|selectattr('id','eq',f.cat)|map(attribute='name')|first}} · ↓{{f.downloads}} {{'· Только участникам' if f.restricted}} {{f.music_path if f.cat==4 and f.music_path else f.genre}} · {{f.variant}}</small>{% if f.ext in ['mp3','mid','amr','mmf','wav'] %}<br><button type="button" data-listen="{{f.id}}">▶ Слушать · 30 с</button>{% endif %}</div>
+{{thumb(f)}}<div><a href="{{u('/f/'~f.id)}}">{{f.title}}</a> · {{f.ext|upper}} {{'≈' if f.screen_source}}{{f.size}} · {{(f.bytes/1024)|round(1)}} КБ<br><small>{{cats|selectattr('id','eq',f.cat)|map(attribute='name')|first}} · ↓{{f.downloads}} {{'· Только участникам' if f.restricted}} {{f.music_path if f.music_path else f.genre}} · {{f.variant}}</small>{% if f.ext in ['mp3','mid','amr','mmf','wav'] %}<br><button type="button" data-listen="{{f.id}}">▶ Слушать · 30 с</button>{% endif %}</div>
 {% if f.ext in ['png','jpg','jpeg','gif','mp3','mid','amr','mmf','wav'] %}<a class="adapt" data-id="{{f.id}}" data-name="{{f.title}}" href="#{{'wall' if f.ext in ['png','jpg','jpeg','gif'] else 'tone'}}">Адаптировать</a>{% endif %}
 <details><summary>Изменить</summary><form method="post" enctype="multipart/form-data" class="stack">{{action('edit',f.id)}}
 <label>Название<input name="title" maxlength="70" required value="{{f.title}}"></label>
@@ -107,7 +108,18 @@
 <label>Жанр или подкатегория<input name="genre" list="genres{{f.cat}}" maxlength="40" value="{{f.genre}}"></label>{% if f.ext=='jar' %}
 <label>Экран<input name="size" value="{{f.size}}" placeholder="240x320"></label>{% if f.screen_source %}<label><input type="checkbox" name="confirm_screen"> Подтвердить экран ({{'JARchive · SHA-256' if f.screen_source=='hash' else 'по файлу'}})</label>{% endif %}<label>Версия или модель<input name="variant" maxlength="60" value="{{f.variant}}"></label>
 <div class="attached">{% for pic in attached if pic.file==f.id %}<a href="/image/{{pic.id}}" target="_blank"><img loading="lazy" src="/image/{{pic.id}}" alt="Скриншот"></a>{% endfor %}</div>{{pictures(true)}}{% endif %}<button>Сохранить</button></form>
-{{quick('unpublish',f.id,'Удалить с диска')}}</details></article>{% endfor %}{% endif %}</details>
+{{quick('unpublish',f.id,'Удалить с диска')}}</details>
+{% if f.ext in ('jar','sis','sisx','zip') %}
+<details class="release" {{'open' if request.args.get('file_id') and not request.args.get('updated')}}>
+<summary>Обновить версию</summary>
+<form method="post" class="stack" enctype="multipart/form-data">{{action('release',f.id)}}
+<input type="hidden" name="expected" value="{{f.hash}}">
+<b>{{f.original_name or f.title}} · {{f.info}}</b>
+<label>Новый файл {{f.ext|upper}} · до {{8 if f.ext=='jar' else 64}} МиБ<input required type="file" name="release" accept=".{{f.ext}}"></label>
+{% if f.ext!='jar' %}<label>Версия<input name="version" maxlength="60" placeholder="Например, 2.4.1"></label>{% endif %}
+<small>Старый файл будет заменён. Адрес, описание, папка и статистика сохранятся. {{'Версию и JAD обновим из JAR.' if f.ext=='jar'}}</small>
+<button>Заменить файл</button></form></details>
+{% endif %}</article>{% endfor %}{% endif %}</details>
 {% include 'admin-rooms.html' %}<details id="members"><summary>Пользователи · {{stats.users}}</summary>{% for m in members %}<div>{{m.name}} · №{{m.id}}{% if m.photo %}<img src="/avatar/{{m.id}}/small.jpg" alt="Фото">{{quick('remove_avatar',m.id,'Удалить фото')}}{% endif %}{{quick('block',m.id,'Разблокировать' if m.blocked else 'Заблокировать')}}</div>{% else %}Нет участников{% endfor %}</details>
 <details id="moderation"><summary>Модерация · {{stats.posts}}</summary>{% for p in posts %}<div>{{p.room}} · {{p.name}} — {{p.text}}{{quick('remove',p.id,'Удалить')}}</div>{% else %}Нет сообщений{% endfor %}
 {% if moderation_page %}<a href="{{u('/admin',mp=[0,moderation_page-40]|max)}}#moderation">← Новее</a>{% endif %}

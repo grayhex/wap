@@ -28,3 +28,6 @@ reader/build.sh
 !phones.py
 !sections.py
 !metrics.py
+!directories.py
+!applications.json
+!collections_map.py

@@ -39,7 +39,7 @@ WML показан по реальной разметке и WBMP в облас�
 | :---: | :---: |
 | ![Дерево каталогов и пакетные операции](docs/gprs-club/cms.png) | ![Кадрирование для ME45 и K790](docs/gprs-club/wall.png) |
 
-[Папки мелодий](docs/import.md#папки-мелодий) · [Менеджер](docs/gprs-club/music-tree.png) · [Карточка MIDI](docs/gprs-club/music-card.png) · [Мониторинг](docs/gprs-club/dashboard.png)
+[Папки загрузок](docs/import.md#папки-загрузок) · [Программы и темы](docs/import.md#программы-и-темы) · [Обновление версии](docs/import.md#обновление-версии) · [Карточка MIDI](docs/gprs-club/music-card.png) · [Мониторинг](docs/gprs-club/dashboard.png)
 
 Шапка WAP 2.0 в браузере · [240×320](docs/gprs-club/e52-portrait.png) · [320×240](docs/gprs-club/e52-landscape.png)
 

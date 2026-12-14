@@ -16,8 +16,10 @@ from pathlib import Path
 from werkzeug.exceptions import BadRequest
 
 import cms
+import collections_map as labels
+import directories
 import variants
-from catalog import MIME, add
+from catalog import MIME, add, compatible_models, file_limit
 
 MIB = 1024**2
 VIDEO_MEMORY = int(os.getenv("FFMPEG_AS_MB", "1024")) * MIB
@@ -33,7 +35,7 @@ VIDEO = {
 TYPES = {
     **dict.fromkeys(("mid", "wav", "mp3", "mmf", "rtttl", "imy", "amr"), 4),
     **dict.fromkeys(("png", "jpg", "jpeg", "wbmp"), 5),
-    "thm": 6,
+    **dict.fromkeys(("thm", "nth", "sdt", "utz"), 6),
     "gif": 7,
     "3gp": 8,
     "mp4": 8,
@@ -187,7 +189,7 @@ def _convert(stream, ext, profile):
         return dest.read_bytes()
 
 
-def members(stream):
+def members(stream, packages=False):
     # Preflight the whole directory before accepting any member.
     with zipfile.ZipFile(stream, metadata_encoding="cp866") as z:
         if len(z.filelist) > 1000 or sum(m.file_size for m in z.filelist) > 192 * MIB:
@@ -203,7 +205,8 @@ def members(stream):
                 or re.search("[\x00-\x1f]", name)
                 or kind not in (0, stat.S_IFDIR, stat.S_IFREG)
                 or m.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
-                or m.file_size > 8 * MIB
+                or m.file_size
+                > (file_limit(Path(name).suffix[1:].lower()) if packages else 8 * MIB)
                 or m.file_size > max(65536, m.compress_size * 200)
             ):
                 raise BadRequest("Недопустимый путь, тип или размер записи ZIP")
@@ -219,11 +222,51 @@ def members(stream):
         ):
             if not m.is_dir():
                 name = m.filename.replace("\\", "/").split("/")[-1]
-                if name.startswith(".") or name.lower().endswith(".zip"):
+                if name.startswith(".") or (
+                    not packages and name.lower().endswith(".zip")
+                ):
                     yield name, b""
                 else:
                     with z.open(m) as entry:
-                        yield m.filename.replace("\\", "/"), entry.read(8 * MIB + 1)
+                        yield (
+                            m.filename.replace("\\", "/"),
+                            entry.read(file_limit(Path(name).suffix[1:].lower()) + 1),
+                        )
+
+
+def classify(db, i, dest, kind, dirs, name, raw, restricted, genre):
+    node = directories.folder(db, dirs, dest)
+    ext = Path(name).suffix[1:].lower()
+    db.execute(
+        "update files set music_dir=?,restricted=?,genre=?,variant=?,original_name=? where id=?",
+        (
+            node,
+            restricted,
+            genre or "Прочее",
+            Path(name).stem[:60] if ext == "jar" else "",
+            name,
+            i,
+        ),
+    )
+    if dest == 4 and node:
+        db.execute("update categories set layout='music' where id=4")
+    if ext == "jar":
+        return " · " + variants.enrich(db, i, raw, "/".join([*dirs, name]))
+    if kind in (3, 6):
+        size = next(
+            (
+                labels.screen(part)
+                for part in reversed([*dirs, name])
+                if labels.screen(part)
+            ),
+            "",
+        )
+        if size:
+            db.execute(
+                "update files set size=?,screen_source='path',models=? where id=?",
+                (size, compatible_models(kind, ext, size), i),
+            )
+    return ""
 
 
 def import_files(
@@ -236,12 +279,17 @@ def import_files(
     restricted=0,
     game="",
     from_folders=False,
+    preserve=False,
+    prefix="",
+    package=False,
 ):
     if kind not in range(9):
         raise BadRequest()
 
     results = []
-
+    base = directories.parts_of(prefix) if prefix else []
+    if package and kind != 3:
+        raise BadRequest("ZIP-пакеты доступны в Symbian")
     game_dirs = {}
     sidecars = set()
 
@@ -299,10 +347,20 @@ def import_files(
             results.append(name + " — выберите «Java-игры» или «Приложения»")
             return
         dest = category or kind or TYPES.get(ext)
-        if kind and TYPES.get(ext) != (2 if kind == 1 else kind):
+        if (
+            kind
+            and TYPES.get(ext) != (2 if kind == 1 else kind)
+            and ext not in labels.FORMATS.get(kind, ())
+        ):
             results.append(name + " — пропущен (другой вид контента)")
             return
-        if not dest or not raw or ext not in MIME or len(raw) > 8 * MIB:
+        if (
+            not dest
+            or not raw
+            or ext not in MIME
+            or (ext == "zip" and kind != 3)
+            or len(raw) > file_limit(ext)
+        ):
             results.append(name + " — пропущен (формат или размер)")
             return
         try:
@@ -311,32 +369,33 @@ def import_files(
             result = add(db, dest, name, raw, title=title if ext == "jar" else "")
             if result.startswith("Добавлено"):
                 i = db.execute("select last_insert_rowid()").fetchone()[0]
-                db.execute(
-                    "update files set restricted=?,genre=?,variant=?,original_name=? where id=?",
-                    (
-                        restricted,
-                        genre
-                        or (folder.name[:40] if from_folders else "")
-                        or (
-                            folder.parent.name[:40]
-                            if grouped
-                            else "Обои"
-                            if dest == 5
-                            else "Прочее"
-                        ),
-                        path.stem[:60] if ext == "jar" else "",
-                        name if ext == "jar" else "",
-                        i,
-                    ),
+                dirs = (
+                    labels.route(kind, directories.parts_of(str(path)), base)
+                    if preserve
+                    else base
                 )
-                if ext == "jar":
-                    result += " · " + variants.enrich(db, i, raw, name)
-                    if bundle:
-                        if folder not in game_dirs:
-                            game_dirs[folder] = i
-                        elif not grouped:
-                            # No safe way to attach a shared README to unrelated applications.
-                            game_dirs[folder] = None
+                group = (
+                    genre
+                    or (folder.name[:40] if from_folders else "")
+                    or (
+                        folder.parent.name[:40]
+                        if grouped
+                        else "Обои"
+                        if dest == 5
+                        else "Прочее"
+                    )
+                )
+                if dirs and kind in (2, 3, 6) and group == "Прочее":
+                    group = dirs[0][:40]
+                result += classify(
+                    db, i, dest, kind, dirs, name, raw, restricted, group
+                )
+                if ext == "jar" and bundle:
+                    if folder not in game_dirs:
+                        game_dirs[folder] = i
+                    elif not grouped:
+                        # No safe way to attach a shared README to unrelated applications.
+                        game_dirs[folder] = None
         except (BadRequest, sqlite3.IntegrityError):
             db.execute("rollback to upload")
             result = "Отклонён"
@@ -347,18 +406,21 @@ def import_files(
     special = [
         f
         for f in files
-        if f.filename.lower().endswith(".zip")
+        if (f.filename.lower().endswith(".zip") and not package)
         or (profile and Path(f.filename).suffix[1:].lower() in VIDEO)
     ]
     if not files or len(files) > 50 or (special and len(files) != 1):
         raise BadRequest("ZIP или видео для конвертации отправляйте отдельно")
-    if not special and sum(f.stream.seek(0, 2) for f in files) > 32 * MIB:
-        raise BadRequest("Пакет больше 32 МиБ")
+    if (
+        not special
+        and sum(f.stream.seek(0, 2) for f in files) > (96 if kind == 3 else 32) * MIB
+    ):
+        raise BadRequest("Пакет больше 96 МиБ" if kind == 3 else "Пакет больше 32 МиБ")
     for f in sorted(files, key=lambda f: f.filename.lower().endswith(".jad")):
         f.stream.seek(0)
         ext = Path(f.filename).suffix.lower()[1:]
         try:
-            if ext == "zip":
+            if ext == "zip" and not package:
                 f.stream.seek(0, 2)
                 if f.stream.tell() > 96 * MIB:
                     raise BadRequest("ZIP больше 96 МиБ")
@@ -366,7 +428,7 @@ def import_files(
                 # Atomic archive import on corrupt CRC or excessive expansion.
                 db.execute("savepoint batch")
                 try:
-                    for name, raw in members(f.stream):
+                    for name, raw in members(f.stream, kind == 3):
                         publish(name, raw)
                 except (
                     BadRequest,
@@ -390,7 +452,7 @@ def import_files(
                 raw = convert(f.stream, ext, profile)
                 publish(Path(f.filename).stem + ".3gp", raw)
             else:
-                publish(f.filename, f.read(8 * MIB + 1))
+                publish(f.filename, f.read(file_limit(ext) + 1))
         except BadRequest as exc:
             results.append(f.filename + " — " + exc.description)
     return results
