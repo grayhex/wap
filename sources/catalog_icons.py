@@ -121,6 +121,82 @@ icons = {
 }
 icons["cars"] = icons["racing"]
 icons["humor"] = icons["funny"]
+# Application categories and handset families
+disc = "M1 8a7 7 0 1 1 14 0A7 7 0 1 1 1 8"
+phone = "M4 1h8q1 0 1 2v10q0 2-1 2H4q-1 0-1-2V3q0-2 1-2"
+icons.update(
+    {
+        "browser": (
+            "279edd",
+            disc,
+            "M1 8H15M3 4H13M3 12H13M8 1V15",
+            "M8 1Q1 8 8 15Q4 8 8 1M8 1Q15 8 8 15Q12 8 8 1",
+        ),
+        "multimedia": (
+            "a14fce",
+            "M1 3H15V14H1Z",
+            "M6 5L11 8.5 6 12Z",
+            "M2.5 5v2m0 2v2m11-6v2m0 2v2",
+        ),
+        "pin": (
+            "e54936",
+            "M8 15Q-3 2 8 1Q19 2 8 15",
+            "M6 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0",
+        ),
+        "reader": (
+            "dc7c28",
+            "M1 2L8 4 15 2V13L8 15 1 13Z",
+            "M3 5L6 6M3 8L6 9M10 6L13 5M10 9L13 8",
+            "M8 4V14",
+        ),
+        "talk": ("62af38", "M1 2H15V11H8L4 15V11H1Z", "M3 5H13M3 8H10"),
+        "bluetooth": (
+            "246acf",
+            disc,
+            "M5 5L11 11 8 13V3L11 5 5 11",
+            "M8.8 5V6L10 5M8.8 10V11L10 11",
+        ),
+        "lock": (
+            "f0b52c",
+            "M2 7H4V5A4 4 0 0 1 12 5V7H14V15H2ZM6 7H10V5A2 2 0 0 0 6 5Z",
+            "M3 8H13",
+            "M7 10H9L8 13Z",
+        ),
+        "gear": (
+            "7398b5",
+            "M6 1H10V3L13 2 15 5 13 7V9L15 11 13 14 10 13V15H6V13L3 14 1 11 3 9V7L1 5 3 2 6 3Z",
+            "M5 8a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+            "M7 8h2",
+        ),
+        "cloud": (
+            "3ba9ef",
+            "M4 13Q-2 11 3 7Q6-2 12 6Q18 7 14 13Z",
+            "M8 6V12M5 9L8 6 11 9",
+        ),
+        "pad": (
+            "8372d6",
+            "M1 13L2 5Q3 2 6 4H10Q13 2 14 5L15 13Q14 15 11 11H5Q2 15 1 13",
+            "M3 8H7M5 6V10",
+            "M10 9h1m1-2h1",
+        ),
+        "s40": ("4976cc", phone, "M5 3H11V8H5ZM5 11H11M5 13H11", "M6 9H10"),
+        "s60": ("40a267", phone, "M5 3H11V9H5ZM7 12H9", "M5 11v2m6-2v2"),
+        "siemens": (
+            "3a959d",
+            "M4 1H12Q15 9 12 15H4Q1 9 4 1",
+            "M5 4H11V9H5ZM6 12H10",
+            "M6 2H10",
+        ),
+        "ericsson": (
+            "73b930",
+            disc,
+            "M2 9Q9 11 10 2Q12 14 2 9",
+            "M4 12Q12 13 13 5Q12 12 4 12",
+        ),
+        "uiq": ("7151ae", phone, "M5 3H11V11H5ZM7 13H9", "M9 10L14 2 15 3Z"),
+        "screen": ("54c3cd", "M1 3H15V13H1Z", "M3 8V5H6M10 11H13V8", "M5 10L11 6"),
+    }
+)
 root = Path("static/categories")
 root.mkdir(exist_ok=True)
 for name, (colour, shape, white, *ink) in icons.items():

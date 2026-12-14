@@ -711,4 +711,4 @@ html.gray {
 .song{overflow-wrap:anywhere}
 .song .good{color:#16702e}.song .bad{color:#ac2837}
 .dark .song .good{color:#91eea1}.dark .song .bad{color:#ffaeae}
-.book-search p{margin:0;max-width:100%}
+.book-search p{margin:0;padding:0;white-space:normal;max-width:100%}

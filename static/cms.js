@@ -387,7 +387,7 @@ if(music){
     return data;
   }
   function settings(){
-    const params=new URLSearchParams({section:form.section.value,encoding:form.encoding.value,position});
+    const params=new URLSearchParams({kind:music.dataset.kind,section:form.section.value,encoding:form.encoding.value,position});
     if(form.restricted.checked)params.set("restricted","1");
     return params;
   }
@@ -462,12 +462,22 @@ if(music){
 
 {
   const el=id=>document.getElementById(id);
-  const api="/admin?v=h&library=1", create=el("new-folder"), filter=el("track-filter");
+  el("file-category")?.addEventListener("change",event=>{
+    const folder=event.target.form.elements.mf;
+    if(folder)folder.disabled=true;
+  });
+  const section=el("library-section"), api=()=>"/admin?v=h&library=1&section="+section.value, create=el("new-folder"), filter=el("track-filter");
   const modal=el("music-destination"), picker=modal.querySelector("select"), pathFilter=modal.querySelector("input");
   const dirs=el("select-dirs"), files=el("select-files"), all=el("select-all-files");
   let source=Number(new URLSearchParams(location.search).get("mf"))||0, start=0, query="", data, requestId=0;
   let folders=[], tracks=[], index, children;
   const expanded=new Set([0]);
+  section.onchange=()=>{expanded.clear();expanded.add(0);visit(0);};
+  function folderIcon(item){
+    const img=document.createElement("img");
+    img.src="/static/categories/"+item.icon+".png";img.alt="";
+    return img;
+  }
   function link(label,action){
     const a=document.createElement("a");
     a.href="#library";a.textContent=label;
@@ -491,6 +501,7 @@ if(music){
         toggle.setAttribute("aria-label","Развернуть или свернуть "+item.name);
         box.append(toggle);
       }else box.append("　");
+      if(item.icon)a.prepend(folderIcon(item));
       box.append(a);
       if(sub && expanded.has(item.id))for(const child of sub)box.append(branch(child));
       return box;
@@ -509,20 +520,27 @@ if(music){
   }
   function row(item,isDir){
     const line=document.createElement("div"), check=document.createElement("input"), size=document.createElement("small");
-    const name=isDir?item.name:item.title+"."+item.ext;
+    const name=isDir?item.name:item.title+(item.ext?"."+item.ext:" · "+item.author);
     check.type="checkbox";check.value=item.id;check.setAttribute("aria-label",name);
     check.onchange=selected;
     (isDir?folders:tracks).push(check);
     const a=link(name,()=>visit(item.id));
-    if(!isDir){a.href="/f/"+item.id+"?v=h";a.onclick=null;a.target="_blank";}
+    if(!isDir){a.href=(item.ext?"/f/":"/books/")+item.id+"?v=h";a.onclick=null;a.target="_blank";}
     const icon=document.createElement("img");
-    icon.src=isDir?"/static/categories/folder.png":"/static/i4.png";icon.alt="";
-    size.textContent=isDir?(data.counts[item.id]||0)+" шт.":(item.restricted?"🔒 ":"")+(item.bytes/1024).toFixed(1)+" КБ";
+    icon.src=isDir?"/static/categories/"+item.icon+".png":"/static/i"+(+section.value>8?12:+section.value||21)+".png";icon.alt="";
+    size.textContent=isDir?(data.counts[item.id]||0)+" шт.":!item.ext?"Книга":(item.restricted?"🔒 ":"")+(item.bytes/1024).toFixed(1)+" КБ";
+    if(!isDir && ["jar","sis","sisx","zip"].includes(item.ext)){
+      const release=document.createElement("a");
+      release.href="/admin?fc="+section.value+"&file_id="+item.id+"#manager";
+      release.textContent="Обновить";
+      size.append(document.createElement("br"),release);
+    }
     line.append(check,icon,a,size);el("tracks").append(line);
   }
   function render(){
     folders=[];tracks=[];all.checked=false;all.disabled=!data.total;
-    index=new Map([[0,{id:0,name:"Мелодии",path:"Мелодии"}]]);
+    const title=section.selectedOptions[0].textContent;
+    index=new Map([[0,{id:0,name:title,path:title}]]);
     children=new Map();
     for(const d of data.dirs){
       index.set(d.id,d);
@@ -543,17 +561,19 @@ if(music){
     for(const f of data.files)row(f,false);
     if(!folders.length&&!tracks.length)el("tracks").textContent=query?"Файлы не найдены":"Папка пуста";
     el("file-total").textContent="("+data.total+")";
-    el("library-manager").href="/admin?fc=4&mf="+source+"#manager";
+    const path=encodeURIComponent(data.current.path);
+    el("library-manager").href="/admin?"+(+section.value?"fc="+section.value+"&mf="+source:"bq=&bc="+path)+"#manager";
+    el("library-upload").href="/admin?"+(+section.value>8?"dest="+section.value:"upload="+(+section.value||9))+"&prefix="+path+"#upload";
     const pages=el("track-pages");pages.replaceChildren();
     if(start)pages.append(link("← Назад",()=>load(source,start-50,query)));
-    if(data.total)pages.append((start+1)+"–"+(start+tracks.length)+" из "+data.total+" · "+(data.volume/1048576).toFixed(2)+" МиБ");
+    if(data.total)pages.append((start+1)+"–"+(start+tracks.length)+" из "+data.total+(+section.value?" · "+(data.volume/1048576).toFixed(2)+" МиБ":""));
     if(start+50<data.total)pages.append(link("Дальше →",()=>load(source,start+50,query)));
     selected();
   }
   async function load(id,offset=0,q="",message=""){
     const token=++requestId;
     try{
-      const response=await fetch(api+"&"+new URLSearchParams({mf:id,p:offset,q}));
+      const response=await fetch(api()+"&"+new URLSearchParams({mf:id,p:offset,q}));
       const payload=await response.json();
       if(token!==requestId)return;
       if(!response.ok)throw Error(payload.error);
@@ -564,7 +584,7 @@ if(music){
   async function update(params){
     const target=modal.open?modal.querySelector("[role=alert]"):el("library-status");
     try{
-      const response=await fetch(api,{method:"POST",body:new URLSearchParams({...params,source,csrf:create.elements.csrf.value})});
+      const response=await fetch(api(),{method:"POST",body:new URLSearchParams({...params,source,csrf:create.elements.csrf.value})});
       const answer=await response.json();
       if(!response.ok)throw Error(answer.error);
       modal.close();create.reset();filter.reset();
@@ -589,7 +609,7 @@ if(music){
   const ids=list=>list.filter(c=>c.checked).map(c=>Number(c.value));
   el("move").onclick=()=>{
     modal.querySelector("[role=alert]").textContent="";
-    el("move-summary").textContent=el("selection").textContent+" из «"+(data.current.path||"Мелодии")+"»";
+    el("move-summary").textContent=el("selection").textContent+" из «"+(data.current.path||index.get(0).name)+"»";
     const excluded=new Set(ids(folders));
     const choices=[];
     function walk(id){

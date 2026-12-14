@@ -11,6 +11,8 @@ from pathlib import Path
 
 from defusedxml.ElementTree import ParseError, fromstring
 
+import directories
+
 
 def decode(name, raw):
     path = Path(name)
@@ -100,6 +102,9 @@ def publish_one(db, name, stream, collection=""):
             if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
                 raise
             return "Дубликат · " + title
+        if collection:
+            target = directories.folder(db, directories.parts_of(collection), 0)
+            db.execute("update books set music_dir=? where id=?", (target, i))
         db.executemany(
             "insert into pages values(?,?,?)",
             ((i, n, part) for n, part in enumerate(chunks(body))),
@@ -107,7 +112,7 @@ def publish_one(db, name, stream, collection=""):
     return "Добавлена книга · " + title
 
 
-def publish(db, uploads, collection=""):
+def publish(db, uploads, collection="", preserve=False):
     if not 1 <= len(uploads) <= 50:
         return ["Выберите до 50 книг или один ZIP"]
     if sum(f.stream.seek(0, os.SEEK_END) for f in uploads) > 96 * 1024**2:
@@ -145,7 +150,12 @@ def publish(db, uploads, collection=""):
                     results.append("Пропущено · " + file.filename)
                     continue
                 with archive.open(file) as entry:
-                    results.append(publish_one(db, str(path), entry, collection))
+                    destination = collection
+                    if preserve and path.parent.parts:
+                        destination = "/".join(
+                            filter(None, [collection, *path.parent.parts])
+                        )
+                    results.append(publish_one(db, str(path), entry, destination))
     except (
         zipfile.BadZipFile,
         NotImplementedError,

@@ -24,16 +24,17 @@ if (drop) {
   input.onchange = () => {
     const files = Array.from(input.files);
     const profile = document.querySelector("#profile")?.value;
+    const symbian=input.form.elements.kind.value==="3";
     const special = files.some(
       (f) =>
-        /\.zip$/i.test(f.name) ||
+        (/\.zip$/i.test(f.name) && !input.form.elements.package?.checked) ||
         (profile && /\.(mp4|mov|avi|mkv|webm|3gp)$/i.test(f.name)),
     );
     const invalid =
       (special && files.length !== 1) ||
-      (!special && files.some((f) => f.size > 8388608)) ||
+      (!special && files.some((f) => f.size > (symbian?64:8)*1048576)) ||
       files.reduce((total, f) => total + f.size, 0) >
-        (special ? 96 : 32) * 1048576 ||
+        (special || symbian ? 96 : 32) * 1048576 ||
       files.length > 50;
     input.setCustomValidity(invalid ? "Проверьте размер и состав пакета" : "");
     document.querySelector("#status").textContent = invalid
@@ -41,6 +42,7 @@ if (drop) {
       : files.map((f) => f.name).join(" · ");
   };
   document.querySelector("#profile")?.addEventListener("change",input.onchange);
+  input.form.elements.package?.addEventListener("change",input.onchange);
   input.form.onsubmit = () => {
     const button = input.form.querySelector("button[type=submit]");
     button.disabled = true;

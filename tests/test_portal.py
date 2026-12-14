@@ -757,7 +757,7 @@ class Portal(unittest.TestCase):
         )
 
     def test_library_moves_are_atomic(self):
-        import music
+        import directories
 
         endpoint = "/admin?library=1"
         self.assertFalse(self.client.get(endpoint).is_json)
@@ -772,10 +772,10 @@ class Portal(unittest.TestCase):
             layout = db.execute("select layout from categories where id=4").fetchone()[
                 0
             ]
-            root = music.folder(db, ["MIDI"])
-            film = music.folder(db, ["MIDI", "Кино"])
-            tv = music.folder(db, ["MIDI", "Кино", "ТВ"])
-            pop = music.folder(db, ["MIDI", "Поп"])
+            root = directories.folder(db, ["MIDI"])
+            film = directories.folder(db, ["MIDI", "Кино"])
+            tv = directories.folder(db, ["MIDI", "Кино", "ТВ"])
+            pop = directories.folder(db, ["MIDI", "Поп"])
             for i in range(55):
                 db.execute(
                     "insert into files(cat,title,hash,ext,bytes,music_dir) values(4,?,?,'mid',3,?)",
@@ -785,7 +785,7 @@ class Portal(unittest.TestCase):
         def cleanup():
             with connect() as db:
                 db.execute("delete from files where hash like 'test-move-%'")
-                db.execute("delete from music_dirs")
+                db.execute("delete from music_dirs where section=4")
                 db.execute("update categories set layout=? where id=4", (layout,))
 
         self.addCleanup(cleanup)
@@ -808,7 +808,7 @@ class Portal(unittest.TestCase):
         self.assertEqual(move(root, target, dirs=str([film, pop]), files=str(ids)), 200)
         with connect() as db:
             self.assertEqual(
-                music.directory(db, tv)["path"], "MIDI / Жанры / Кино / ТВ"
+                directories.directory(db, tv)["path"], "MIDI / Жанры / Кино / ТВ"
             )
         self.assertEqual(move(target, root, dirs=str([pop]), files=str(ids[:1])), 200)
         self.assertEqual(move(root, target, all="1", q="трЕК"), 200)
@@ -830,7 +830,7 @@ class Portal(unittest.TestCase):
         )
         with connect() as db:
             self.assertEqual(
-                music.directory(db, tv)["path"], "MIDI / Жанры / Сериалы / ТВ"
+                directories.directory(db, tv)["path"], "MIDI / Жанры / Сериалы / ТВ"
             )
         self.assertEqual(
             self.post(endpoint, action="delete", source=tv).json["parent"], film
@@ -936,8 +936,8 @@ class Portal(unittest.TestCase):
 
         def cleanup():
             with connect() as db:
-                db.execute("delete from files where music_dir is not null")
-                db.execute("delete from music_dirs")
+                db.execute("delete from files where cat=4 and music_dir is not null")
+                db.execute("delete from music_dirs where section=4")
                 db.execute("update categories set layout=? where id=4", (layout,))
 
         self.addCleanup(cleanup)
@@ -2249,3 +2249,186 @@ class Portal(unittest.TestCase):
             self.assertEqual(self.client.get("/feeds/news/0").status_code, 404)
             self.post("/admin", op="toggle", kind="news")
             self.assertIn("A &amp; B", self.client.get("/feeds/news").text)
+
+    @staticmethod
+    def package_bytes(entries):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as archive:
+            for name, raw in entries.items():
+                archive.writestr(name, raw)
+        return buf.getvalue()
+
+    def test_z_release_replaces_only_binary(self):
+        self.admin()
+
+        def jar(version):
+            with zipfile.ZipFile("seed/Counter.jar") as archive:
+                return self.package_bytes(
+                    {
+                        k: archive.read(k).replace(b"1.0.0", version)
+                        if k.endswith(".MF")
+                        else archive.read(k)
+                        for k in archive.namelist()
+                    }
+                )
+
+        self.post(
+            "/admin",
+            op="upload",
+            kind=2,
+            id=2,
+            preserve=1,
+            files=(io.BytesIO(jar(b"2.4.0")), "BlueWAP bluewap_client.jar"),
+        )
+        with connect() as db:
+            row = db.execute(
+                "select * from files where original_name='BlueWAP bluewap_client.jar'"
+            ).fetchone()
+            i = row["id"]
+            self.assertTrue(row["music_dir"])
+            db.execute(
+                "update files set title='Моя утилита',body='Обзор',downloads=44 where id=?",
+                (i,),
+            )
+
+        def replace(raw):
+            return self.post(
+                "/admin",
+                op="release",
+                id=i,
+                expected=row["hash"],
+                release=(io.BytesIO(raw), "update.jar"),
+            )
+
+        for raw in [b"bad", Path("seed/Counter.jar").read_bytes()]:
+            self.assertEqual(replace(raw).status_code, 400)
+        self.assertIn("2.4.0", self.client.get(f"/d/{i}.jad").text)
+        new = jar(b"2.5.0")
+        result = replace(new)
+        self.assertEqual(result.status_code, 303)
+        self.assertIn("Версия обновлена", self.client.get(result.location).text)
+        self.assertEqual(replace(jar(b"2.6.0")).status_code, 400)
+        with connect() as db:
+            record = db.execute(
+                "select title,body,downloads,music_dir from files where id=?", (i,)
+            ).fetchone()
+            self.assertEqual(
+                tuple(record), ("Моя утилита", "Обзор", 44, row["music_dir"])
+            )
+        self.assertIn("2.5.0", self.client.get(f"/d/{i}.jad").text)
+        with self.client.get(f"/d/{i}.jar") as response:
+            self.assertEqual(response.data, new)
+        self.assertFalse((Path(workspace.name) / row["hash"]).exists())
+
+    def test_z_section_trees(self):
+        import collections_map as labels
+
+        self.admin()
+        for cat, n in [(2, 6), (3, 9), (6, 17)]:
+            data = self.client.get(f"/admin?library=1&section={cat}").json
+            self.assertGreaterEqual(len(data["dirs"]), n)
+            for d in data["dirs"]:
+                for ext in (".png", ".wbmp"):
+                    self.assertTrue(Path("static/categories", d["icon"] + ext).exists())
+        self.assertEqual([len(labels.NAMES[k]) for k in (2, 3)], [63, 112])
+        group = labels.PLATFORMS["sdt"]
+        packages = {
+            f"Темы/{group}/{d}/Test{i}.sdt": self.package_bytes({"test.stc": str(i)})
+            for i, d in enumerate(labels.THEMES[group])
+        }
+        packages["Blue_240x320.nth"] = self.package_bytes(
+            {"theme_descriptor.xml": "<theme/>"}
+        )
+        packages["Old.sis"] = b"12345678" + bytes.fromhex("19040010") + b"test"
+        packages["UIQ.utz"] = self.package_bytes({"Theme.xml": "<theme/>"})
+        self.post(
+            "/admin",
+            op="upload",
+            id=6,
+            kind=6,
+            preserve=1,
+            files=(io.BytesIO(self.package_bytes(packages)), "themes.zip"),
+        )
+        with connect() as db:
+            self.assertEqual(
+                db.execute(
+                    "select count(distinct music_dir) from files where cat=6 and ext='sdt' and size='132x176'"
+                ).fetchone()[0],
+                2,
+            )
+            self.assertEqual(
+                db.execute(
+                    "select count(*) from files where cat=6 and ext in ('sis','nth','utz') and music_dir is not null"
+                ).fetchone()[0],
+                3,
+            )
+            other = db.execute(
+                "select id from music_dirs where section=2 limit 1"
+            ).fetchone()[0]
+        self.assertIn("siemens.png", self.client.get("/files?c=6&v=x").text)
+        self.assertEqual(
+            self.post(
+                "/admin?library=1&section=6",
+                action="move",
+                source=0,
+                target=other,
+                all=1,
+            ).status_code,
+            400,
+        )
+        content = self.package_bytes(
+            {"Романы/Автор/Книга.txt": "Тестовая книга. " * 40}
+        )
+        self.post(
+            "/admin", op="books", preserve=1, books=(io.BytesIO(content), "books.zip")
+        )
+        with connect() as db:
+            book = db.execute("select music_dir,collection from books").fetchone()
+            self.assertEqual(book[1], "Романы / Автор")
+        self.assertIn(
+            "Книга", self.client.get(f"/books?by=folders&node={book[0]}").text
+        )
+        self.assertEqual(
+            self.post(
+                "/admin?library=1&section=0",
+                action="move",
+                source=book[0],
+                target=0,
+                all=1,
+            ).status_code,
+            200,
+        )
+        with connect() as db:
+            self.assertEqual(
+                db.execute("select collection from books").fetchone()[0], ""
+            )
+
+    def test_z_symbian_collection_and_release(self):
+        import collections_map as labels
+        import music
+
+        self.admin()
+        name = next(n for n in labels.NAMES[3] if n.endswith(".zip"))
+        package = self.package_bytes({"readme.txt": "Первый выпуск"})
+        collection = self.package_bytes({name: package, "skip.txt": "ignored"})
+        with zipfile.ZipFile(io.BytesIO(collection)) as archive, connect() as db:
+            tracks, counts, ignored, _ = music.scan(archive, [], 3)
+            self.assertEqual((dict(counts), ignored), ({labels.NAMES[3][name]: 1}, 1))
+            self.assertEqual(music.publish(db, archive, tracks, 0, 0, 3)["added"], 1)
+            row = db.execute(
+                "select * from files where original_name=?", (name,)
+            ).fetchone()
+        self.assertEqual(row["ext"], "zip")
+        new = self.package_bytes({"readme.txt": "Второй выпуск"})
+        response = self.post(
+            "/admin",
+            op="release",
+            id=row["id"],
+            expected=row["hash"],
+            version="2.0",
+            release=(io.BytesIO(new), "v2.zip"),
+        )
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("2.0", self.client.get(f"/f/{row['id']}?v=x").text)
+        with self.client.get(f"/d/{row['id']}.zip") as res:
+            self.assertEqual(res.data, new)

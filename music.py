@@ -1,15 +1,13 @@
-"""Incremental MIDI/SMAF ZIP imports. Paths are catalogue labels only."""
+"""Incremental collection ZIP imports. Paths are catalogue labels only."""
 
 import fcntl
 import hashlib
-import json
 import re
 import shutil
 import stat
 import struct
 import tempfile
 import time
-import unicodedata
 import zipfile
 import zlib
 from collections import Counter
@@ -18,7 +16,10 @@ from pathlib import Path
 from flask import abort, g, request
 from werkzeug.exceptions import BadRequest
 
-from catalog import ROOT, add
+import collections_map as labels
+from catalog import ROOT, add, file_limit
+from directories import folder, parts_of
+from uploads import classify
 
 MIB = 1024**2
 MAX_ZIP = 640 * MIB
@@ -54,47 +55,6 @@ def migrate(db):
     db.execute("alter table files add column music_dir integer references music_dirs")
     db.execute("create index by_music_dir on files(music_dir,cat)")
     db.execute("create index files_by_format on files(cat,ext)")
-
-
-# Resolve counts through the caller's files view, including the guest visibility rules.
-def children(db, parent):
-    return db.execute(
-        """with recursive subtree(root,id) as (
-        select id,id from music_dirs where parent=?
-        union all select s.root,d.id from subtree s join music_dirs d on d.parent=s.id)
-        select d.id,d.name,count(*) n from subtree s join files f on f.music_dir=s.id
-        join music_dirs d on d.id=s.root where f.cat=4 group by d.id
-        order by fold(d.name)""",
-        (parent,),
-    ).fetchall()
-
-
-def folder(db, parts):
-    parent = 0
-    for n, name in enumerate(parts, 1):
-        row = db.execute(
-            "select id from music_dirs where parent=? and name=?", (parent, name)
-        ).fetchone()
-        if row:
-            parent = row[0]
-        else:
-            parent = db.execute(
-                "insert into music_dirs(parent,name,path) values(?,?,?)",
-                (parent, name, " / ".join(parts[:n])),
-            ).lastrowid
-    return parent
-
-
-def parts_of(path):
-    path = unicodedata.normalize("NFC", path.replace("\\", "/"))
-    parts = [s.strip() for s in path.rstrip("/").split("/")]
-    if (
-        len(parts) > 14
-        or any(not s or s in (".", "..") or len(s) > 255 for s in parts)
-        or re.search(r"[:\x00-\x1f]", path)
-    ):
-        raise BadRequest("Недопустимый путь в ZIP")
-    return parts
 
 
 def location(parts, section):
@@ -136,7 +96,7 @@ def check_directory(file):
         raise BadRequest("Нужен обычный однотомный ZIP без ZIP64, до 40 000 записей")
 
 
-def scan(archive, section):
+def scan(archive, section, kind=4):
     if len(archive.infolist()) > MAX_ENTRIES:
         raise BadRequest("В ZIP больше 40 000 записей")
     tracks = []
@@ -147,7 +107,12 @@ def scan(archive, section):
         total += m.file_size
         if (
             total > MAX_EXPANDED
-            or m.file_size > 8 * MIB
+            or m.file_size
+            > (
+                file_limit(Path(m.filename).suffix[1:].lower())
+                if kind in (3, 6)
+                else 8 * MIB
+            )
             or m.file_size > max(65536, 200 * m.compress_size)
             or m.flag_bits & 1
             or m.compress_type not in (0, 8)
@@ -159,55 +124,84 @@ def scan(archive, section):
         parts = parts_of(m.orig_filename)
         if m.is_dir():
             continue
-        if (
-            any(p.startswith(".") or p == "__MACOSX" for p in parts)
-            or Path(parts[-1]).suffix[1:].lower() not in FORMATS
-        ):
+        if any(p.startswith(".") or p == "__MACOSX" for p in parts) or Path(
+            parts[-1]
+        ).suffix[1:].lower() not in (FORMATS if kind == 4 else labels.FORMATS[kind]):
             ignored += 1
             continue
-        dirs = location(parts, section)
+        dirs = (
+            location(parts, section)
+            if kind == 4
+            else labels.route(kind, parts, section)
+        )
         counts[" / ".join(dirs[:2])] += 1
         tracks.append((m, dirs, parts[-1]))
     if not tracks:
-        raise BadRequest("В ZIP нет .mid, .midi или .mmf")
+        raise BadRequest(
+            "В ZIP нет .mid, .midi или .mmf"
+            if kind == 4
+            else "В ZIP нет файлов выбранного раздела"
+        )
     return tracks, counts, ignored, total
 
 
-def publish(db, archive, tracks, start, restricted):
+def publish(db, archive, tracks, start, restricted, kind=4):
     if not 0 <= start < len(tracks):
         raise BadRequest("Неверная позиция импорта")
+    if not db.in_transaction:
+        db.execute("begin immediate")
     folders = {}
     errors = []
     added = duplicates = volume = 0
-    for m, dirs, name in tracks[start : start + 600]:
+    for m, dirs, name in tracks[start : start + (600 if kind == 4 else 60)]:
+        db.execute("savepoint member")
         try:
             raw = archive.read(m)
             volume += len(raw)
-            normalized = Path(name).stem + (".mid" if dirs[0] == "MIDI" else ".mmf")
-            result = add(db, 4, normalized, raw)
+            normalized = name
+            if kind == 4:
+                normalized = Path(name).stem + (".mid" if dirs[0] == "MIDI" else ".mmf")
+            result = add(db, kind, normalized, raw)
             if result == "Дубликат":
                 duplicates += 1
             else:
                 fid = db.execute("select last_insert_rowid()").fetchone()[0]
-                key = tuple(dirs)
-                if key not in folders:
-                    folders[key] = folder(db, dirs)
-                db.execute(
-                    """update files set music_dir=?,restricted=?,genre=?,original_name=? where id=?""",
-                    (
-                        folders[key],
-                        restricted,
-                        dirs[1][:40] if len(dirs) > 1 else "Прочее",
-                        name,
+                if kind != 4:
+                    classify(
+                        db,
                         fid,
-                    ),
-                )
+                        kind,
+                        kind,
+                        dirs,
+                        name,
+                        raw,
+                        restricted,
+                        dirs[0][:40] if dirs else "Прочее",
+                    )
+                else:
+                    key = tuple(dirs)
+                    if key not in folders:
+                        folders[key] = folder(db, dirs)
+                    db.execute(
+                        """update files set music_dir=?,restricted=?,genre=?,original_name=? where id=?""",
+                        (
+                            folders[key],
+                            restricted,
+                            dirs[1][:40] if len(dirs) > 1 else "Прочее",
+                            name,
+                            fid,
+                        ),
+                    )
                 added += 1
         except (BadRequest, zipfile.BadZipFile, zlib.error, EOFError):
+            db.execute("rollback to member")
             errors.append(m.filename)
+        finally:
+            db.execute("release member")
+            raw = None
         if volume >= 16 * MIB:
             break
-    if added:
+    if added and kind == 4:
         db.execute("update categories set layout='music' where id=4")
     return {
         "added": added,
@@ -254,15 +248,18 @@ def transfer():
         return {"offset": path.stat().st_size}
     if op not in ("preview", "publish") or not path.exists():
         raise BadRequest("Загрузите ZIP заново")
+    kind = request.form.get("kind", 4, int)
+    if kind not in (2, 3, 4, 6):
+        raise BadRequest("Неизвестный раздел")
     section = request.form.get("section", "").strip()
     prefix = parts_of(section) if section else []
     encoding = request.form.get("encoding", "cp866")
-    if encoding not in ("cp866", "cp1251", "utf-8") or len(section) > 160:
+    if encoding not in ("cp866", "cp1251", "utf-8") or len(section) > 1024:
         abort(400)
     with path.open("rb") as file:
         check_directory(file)
         with zipfile.ZipFile(file, metadata_encoding=encoding) as archive:
-            tracks, counts, ignored, total = scan(archive, prefix)
+            tracks, counts, ignored, total = scan(archive, prefix, kind)
             if op == "preview":
                 return {
                     "count": len(tracks),
@@ -273,13 +270,14 @@ def transfer():
                     "sample": " / ".join([*tracks[0][1], tracks[0][2]]),
                 }
             if shutil.disk_usage(ROOT).free < 64 * MIB:
-                raise BadRequest("Недостаточно места для музыки")
+                raise BadRequest("Недостаточно места для коллекции")
             return publish(
                 g.db,
                 archive,
                 tracks,
                 request.form.get("position", -1, int),
                 int(bool(request.form.get("restricted"))),
+                kind,
             )
 
 
@@ -306,147 +304,3 @@ def handle():
         raise BadRequest("Проверьте ZIP, метод сжатия и кодировку имён") from None
     except OSError:
         return {"error": "Ошибка чтения или записи. Проверьте свободное место."}, 507
-
-
-def directory(db, node):
-    if node and not 0 < node < 2**63:
-        raise BadRequest("Недопустимый номер папки.")
-    if not node:
-        return {"id": 0, "name": "Мелодии", "path": "", "parent": 0}
-    row = db.execute("select * from music_dirs where id=?", (node,)).fetchone()
-    if not row:
-        raise BadRequest("Папка не найдена. Обновите список.")
-    return dict(row)
-
-
-def contents(db, node, query, start):
-    current = directory(db, node)
-    where = """ from files where cat=4 and music_dir is ?
-        and instr(fold(title||' '||original_name),?)"""
-    args = (node or None, query.casefold())
-    total, volume = db.execute("select count(*),sum(bytes)" + where, args).fetchone()
-    files = db.execute(
-        "select id,title,ext,bytes,restricted"
-        + where
-        + " order by fold(title),id limit 50 offset ?",
-        (*args, start),
-    )
-    return {
-        "current": current,
-        "total": total,
-        "volume": volume or 0,
-        "files": [dict(r) for r in files],
-        "dirs": [
-            dict(r)
-            for r in db.execute(
-                "select id,name,parent,path from music_dirs order by fold(name)"
-            )
-        ],
-        "counts": {str(r["id"]): r["n"] for r in children(db, node)},
-    }
-
-
-def rebuild_paths(db):
-    db.execute("""with recursive paths(id,path) as (
-        select id,name from music_dirs where parent=0 union all
-        select d.id,p.path||' / '||d.name from music_dirs d join paths p on d.parent=p.id)
-        update music_dirs set path=(select path from paths where paths.id=music_dirs.id)""")
-
-
-def organize(db):
-    """Only direct children of the open folder can be moved in one operation."""
-    db.execute("begin immediate")
-    node = directory(db, request.form.get("source", -1, int))
-    parent = node["id"]
-    action = request.form.get("action")
-    if action in ("rename", "delete") and not parent:
-        raise BadRequest("Корень изменить нельзя.")
-    if action == "delete":
-        if db.execute(
-            "select 1 from music_dirs where parent=? union all select 1 from files where music_dir=? limit 1",
-            (parent, parent),
-        ).fetchone():
-            raise BadRequest("Удалить можно только пустую папку.")
-        db.execute("delete from music_dirs where id=?", (parent,))
-        return {"ok": True, "parent": node["parent"]}
-    if action in ("create", "rename"):
-        container = parent if action == "create" else node["parent"]
-        name = request.form.get("name", "").strip()
-        if (
-            not name
-            or len(name) > 80
-            or len(parts_of(name)) != 1
-            or "/" in name
-            or "\\" in name
-        ):
-            raise BadRequest("Укажите одно название до 80 символов без разделителей.")
-        name = parts_of(name)[0]
-        if db.execute(
-            "select 1 from music_dirs where parent=? and name=?", (container, name)
-        ).fetchone():
-            raise BadRequest("Такая папка уже есть.")
-        if action == "rename":
-            db.execute("update music_dirs set name=? where id=?", (name, parent))
-            rebuild_paths(db)
-            return {"ok": True}
-        db.execute(
-            "insert into music_dirs(parent,name,path) values(?,?,?)",
-            (parent, name, (node["path"] + " / " if parent else "") + name),
-        )
-    elif action == "move":
-        target = directory(db, request.form.get("target", -1, int))
-        dest = target["id"]
-        if dest == parent:
-            raise BadRequest("Выберите другую папку.")
-
-        def ids(key):
-            try:
-                values = json.loads(request.form.get(key, "[]"))
-            except ValueError:
-                raise BadRequest("Проверьте выбор.") from None
-            if not isinstance(values, list) or any(
-                type(i) is not int or not 0 < i < 2**63 for i in values
-            ):
-                raise BadRequest("Проверьте выбор.")
-            return set(values)
-
-        dirs, files = ids("dirs"), ids("files")
-        all_files = request.form.get("all") == "1"
-        if not (dirs or files or all_files):
-            raise BadRequest("Выберите папки или файлы.")
-        ancestor = target
-        while ancestor["id"]:
-            if ancestor["id"] in dirs:
-                raise BadRequest("Нельзя переместить папку в себя или в её подпапку.")
-            ancestor = directory(db, ancestor["parent"])
-        for i in dirs:
-            child = directory(db, i)
-            if child["parent"] != parent:
-                raise BadRequest("Состав папки изменился. Обновите список.")
-            if db.execute(
-                "select 1 from music_dirs where parent=? and name=?",
-                (dest, child["name"]),
-            ).fetchone():
-                raise BadRequest(
-                    "В месте назначения уже есть папка «" + child["name"] + "»."
-                )
-            db.execute("update music_dirs set parent=? where id=?", (dest, i))
-        if dirs:
-            rebuild_paths(db)
-        move = "update files set music_dir=? where cat=4 and music_dir is ?"
-        if all_files:
-            query = request.form.get("q", "")[:64].casefold()
-            db.execute(
-                move + " and instr(fold(title||' '||original_name),?)",
-                (dest or None, parent or None, query),
-            )
-        elif files:
-            changed = db.executemany(
-                move + " and id=?", ((dest or None, parent or None, i) for i in files)
-            )
-            if changed.rowcount != len(files):
-                raise BadRequest("Состав папки изменился. Обновите список.")
-    else:
-        raise BadRequest("Неизвестная операция.")
-    db.execute("update categories set layout='music' where id=4")
-    return {"ok": True}

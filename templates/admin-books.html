@@ -1,3 +1,4 @@
+<a href="/admin?fc=0#library">Управление папками</a>
 <datalist id="collections">{% for name,n in collections %}<option value="{{name}}">{{n}}</option>{% endfor %}</datalist>
 <details {{'open' if not stats.books or request.form.get('op')=='books'}}><summary>Загрузить TXT, FB2 или ZIP</summary>
 {% include 'book-upload.html' %}</details>
@@ -8,7 +9,7 @@
 {% if bp %}<a href="{{u('/admin',bq=bq,bp=bp-20,bs=bs,bc=bc)}}#manager">← Назад</a>{% endif %}
 {% if books_list|length>20 %}<a href="{{u('/admin',bq=bq,bp=bp+20,bs=bs,bc=bc)}}#manager">Дальше →</a>{% endif %}
 <form method="post" id="batch">{{action('move_books')}}<label><input type="checkbox" id="checkpage"> Вся страница</label>
-<input list="collections" name="collection" maxlength="40" placeholder="Пусто — в корень"><button>Перенести</button></form>
+<input list="collections" name="collection" maxlength="1024" placeholder="Пусто — в корень"><button>Перенести</button></form>
 {% for b in books_list[:20] %}<article class="book-row">
 <label><input type="checkbox" name="selected" form="batch" value="{{b.id}}"> №{{b.id}} · {{b.collection or 'Корень'}}</label>
 <a href="{{u('/books/'~b.id)}}">{{b.title}}</a> · {{b.author}} · <a href="/books/{{b.id}}.jar">Собрать JAR</a> · <a href="{{u('/book/'~b.id)}}">Читать</a>

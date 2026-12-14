@@ -1,5 +1,10 @@
 <section id="library">
-<div class="dash-head"><h2>Папки мелодий</h2><a href="/admin?upload=4#upload">Импорт ZIP</a></div>
+<div class="dash-head"><h2>Папки загрузок</h2>
+<select id="library-section" aria-label="Раздел папок">
+{% set current_section=request.args.get('fc',0 if 'bq' in request.args else 4)|int %}
+{% for c in cats %}<option value="{{c.id}}" {{'selected' if current_section==c.id}}>{{c.name}}</option>{% endfor %}
+<option value="0" {{'selected' if not current_section}}>Библиотека</option></select>
+<a id="library-upload">Загрузить в папку</a></div>
 <div class="library-tools"><form id="new-folder">{{csrf()}}<input name="name" required maxlength="80" placeholder="Название папки" aria-label="Новая папка"><button>+ Создать</button></form>
 <form id="track-filter"><input type="search" name="q" maxlength="64" placeholder="Файлы в этой папке" aria-label="Найти файл"><button>Найти</button></form></div>
 <div class="location"><div id="crumbs"></div><a href="#library" id="rename-folder" hidden>Переименовать</a><a href="#library" id="delete-folder" hidden>Удалить пустую</a></div>
