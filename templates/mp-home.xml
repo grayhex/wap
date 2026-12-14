@@ -1,7 +1,7 @@
 {% macro icon(id) %}{% if graphics %}<img src="/static/{{id}}.png?r=2" width="16" height="16" alt=""/> {% endif %}{% endmacro %}
 {% macro entry(id,href,label,n,key) %}<div class="line">{{icon(id)}}<a accesskey="{{key}}" href="{{href}}">{{label}}</a> <span>[{{n}}]</span></div>{% endmacro %}
 <p class="bar">★ Добро пожаловать</p>
-<p class="logo">{% if graphics %}<img src="{{ ('/brand/xd.png' if g.skin=='dark' else '/brand/x.png') if custom_logo else ('/static/club-night.png' if g.skin=='dark' else '/static/club-logo.png?r=2') }}" alt="GPRS club"/>{% else %}GPRS club{% endif %}</p>
+<p class="logo">{% if graphics %}<img src="{{ ('/brand/xd.png?fit=s60' if g.skin=='dark' else '/brand/x.png?fit=s60') if custom_logo else ('/static/club-night.png' if g.skin=='dark' else '/static/club-logo.png?r=2') }}" alt="GPRS club"/>{% else %}GPRS club{% endif %}</p>
 <p class="quick">{% if g.user %}<a href="{{u('/account')}}">Кабинет</a> | <a href="{{u('/mail')}}">Письма +{{g.unread}}</a>{% if g.chat %} | <a class="chat-count" href="{{u('/chat')}}">Чат +{{g.new_chat}} · {{g.chat.name|xmltext}}</a>{% endif %}{% else %}<a href="{{u('/login')}}">Вход</a> | <a href="{{web}}/register?v=h">Регистрация</a>{% endif %}</p>
 {% include 'front.html' %}
 {% if java %}<p class="quick"><a href="{{u('/files',c=1)}}">Найти игру</a> · <a href="{{u('/files',c=1,sort='new')}}">Новые игры</a> · <a href="{{u('/files',c=1,sort='top')}}">Топ игр</a></p>{% endif %}

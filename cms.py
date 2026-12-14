@@ -117,6 +117,8 @@ def access():
 
 def layout(db, i):
     mode = request.form.get("layout", "standard")
-    if mode not in ("standard", "flat", "alpha", "games", "genres"):
+    if mode not in ("standard", "flat", "alpha", "games", "genres", "music") or (
+        mode == "music" and i != 4
+    ):
         abort(400)
     db.execute("update categories set layout=? where id=?", (mode, i))

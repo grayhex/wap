@@ -173,3 +173,16 @@ html body.admin button:hover {background:#47359b}
 .admin .translator [role=status]{display:block;margin:6px 0}
 .admin .translation-preview textarea,.admin .draft textarea{display:block;width:100%;margin:8px 0}
 .admin #java fieldset label{display:flex;flex-wrap:wrap}
+.admin .music-import{display:block;border:1px solid var(--rule);border-left:4px solid #6754bc;padding:16px;margin-bottom:24px;overflow-wrap:anywhere}
+.admin .music-import h3{margin-top:0}
+.admin .music-import fieldset{display:block;margin:0;padding:0;border:none;min-width:0}
+.admin .music-import fieldset>label{margin:12px 0}
+.admin .music-import .upload-fields label{display:grid;gap:4px;min-width:0}
+.admin .music-import progress{width:100%;accent-color:#6754bc}
+.admin .music-import [role=status]{padding:10px;background:#eff3fb;white-space:pre-line}
+.admin .music-actions,.admin .music-tree>div{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.admin .music-tree>div{max-height:185px;overflow:auto}
+.admin .music-tree>div a{padding:6px;background:#eff3fb}
+.admin .music-preview{white-space:pre-line;max-height:210px;overflow:auto}
+.admin .music-import [hidden]{display:none}
+.admin .music-errors{margin-right:16px}

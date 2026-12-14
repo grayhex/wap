@@ -28,6 +28,7 @@ def probe(domain, gateway):
                 "/feeds/jokes?v=w",
                 "/feeds/bash?v=w",
                 "/files?v=w&c=1",
+                "/files?v=w&c=4&folder=0",
                 "/static/categories/arcade.wbmp",
                 "/operator/1.wbmp",
                 "/files?v=w",
