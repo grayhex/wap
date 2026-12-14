@@ -20,7 +20,9 @@ case "${1:-}" in
         test -n "$gateway" || { echo "Профиль wap не запущен" >&2; exit 1; }
         domain=$(docker compose exec -T edge printenv WAP_DOMAIN)
         image=$(docker inspect -f '{{.Image}}' "$(docker compose ps -q app)")
-        exec docker run -i --rm --network "container:$gateway" "$image" python - "$domain" < tests/wsp.py
+        # Query the catalogue inside app. Keep the content volume off the radio network.
+        paths=$(docker compose exec -T app python - --catalog /data/signal.db < tests/wsp.py)
+        exec docker run -i --rm --network "container:$gateway" "$image" python - "$domain" 127.0.0.1 "$paths" < tests/wsp.py
         ;;
     rss)
         services=$(docker compose ps --status running --services)
