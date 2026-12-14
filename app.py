@@ -41,6 +41,7 @@ import phones
 import sections
 import studios
 import tones
+import translations
 import variants
 from catalog import (
     ARTICLES,
@@ -170,6 +171,20 @@ def init():
             )
             variants.backfill_screens(db)
             db.execute("pragma user_version=15")
+        if db.execute("pragma user_version").fetchone()[0] < 16:
+            db.execute(
+                "alter table files add column original_name text not null default ''"
+            )
+            for _, name, _, _ in SEED:
+                if name.endswith(".jar"):
+                    db.execute(
+                        "update files set original_name=? where hash=?",
+                        (
+                            name,
+                            hashlib.sha256(Path("seed", name).read_bytes()).hexdigest(),
+                        ),
+                    )
+            db.execute("pragma user_version=16")
         feeds.export(db)
 
 
@@ -192,7 +207,20 @@ def digest(s):
     return hashlib.sha256(s.encode()).hexdigest()
 
 
-FILTERS = ("c", "ext", "q", "size", "model", "letter", "sort", "genre", "p", "all")
+FILTERS = (
+    "c",
+    "ext",
+    "q",
+    "size",
+    "model",
+    "letter",
+    "sort",
+    "genre",
+    "p",
+    "all",
+    "dev",
+    "tag",
+)
 
 
 def switch_version(mode):
@@ -849,6 +877,19 @@ def back_link():
 GAME_SCREENS = "group_concat(distinct case when screen_source!='' then '≈'||size else nullif(size,'') end)"
 
 
+def game_tags(info, genre, raw):
+    facts = json.loads(raw) if raw else {}
+    vendor = (info.split(" · ") + [""])[1]
+    names = facts.get("developers") or [facts.get("developer") or vendor]
+    genres = [genre, *facts.get("genres", [])]
+    return {
+        "dev": {
+            digest(name.strip().casefold())[:16]: name for name in names if name.strip()
+        },
+        "tag": {sections.slug(name): name for name in genres if name},
+    }
+
+
 def games(cat):
     c = cat["id"]
     genre = sections.resolve(g.db, c, request.args.get("genre", "")[:40])
@@ -856,7 +897,9 @@ def games(cat):
     sort = request.args.get("sort")
     g.db.create_function("fold", 1, str.casefold)
     n = 4 if g.v == "w" else 18
-    if not genre and not q and sort not in ("new", "top", "all"):
+    facet = "dev" if request.args.get("dev") else "tag"
+    key = request.args.get(facet, "")[:48]
+    if not key and not genre and not q and sort not in ("new", "top", "all"):
         items = sql(
             "select genre,count(distinct fold(title)||char(0)||publisher(info)) from files where cat=? and ext='jar' group by genre order by fold(genre) limit ? offset ?",
             c,
@@ -890,8 +933,22 @@ def games(cat):
     order = {"top": "sum(downloads) desc", "new": "max(id) desc"}.get(
         sort if sort in ("new", "top") else default_order(c), "fold(title)"
     )
+    params = {"c": c, "genre": sections.slug(genre), "q": q, "sort": sort or "all"}
+    having = ""
+    if key:
+        params[facet] = key
+        g.db.create_function(
+            "has_tag",
+            3,
+            lambda info, genre, raw: key in game_tags(info, genre, raw)[facet],
+        )
+        having = "having has_tag(max(info),genre,max(facts))"
     items = sql(
-        f"""select min(id),title,count(*),max(case when preview then id end),genre,sum(downloads),{GAME_SCREENS},max(info) from files where ext='jar' and cat=? and (?='' or genre=?) and instr(fold(title),?) group by genre,fold(title),publisher(info) order by {order},min(id) limit ? offset ?""",
+        f"""select min(id),title,count(*),max(case when preview then id end),genre,sum(downloads),{GAME_SCREENS},max(info),max(facts)
+        from files left join game_info on game_info.file=files.id
+        where ext='jar' and cat=? and (?='' or genre=?) and instr(fold(title),?)
+        group by genre,fold(title),publisher(info) {having}
+        order by {order},min(id) limit ? offset ?""",
         c,
         genre,
         genre,
@@ -900,15 +957,16 @@ def games(cat):
         offset(),
     ).fetchall()
     rows = [(f"{t} [{count}]", url("/f/" + str(i))) for i, t, count, *_ in items[:n]]
+    tags = {url("/f/" + str(r[0])): game_tags(r[7], r[4], r[8]) for r in items[:n]}
+    heading = (
+        next(iter(tags.values()))[facet][key] if key and tags else genre or cat["name"]
+    )
     return page(
-        genre or cat["name"],
-        more(
-            rows,
-            items,
-            n,
-            {"c": c, "genre": sections.slug(genre), "q": q, "sort": sort or "all"},
-        ),
+        heading,
+        more(rows, items, n, params),
         "" if items else "Не найдено",
+        game_tags=tags,
+        game_section=c,
         game_rows={url("/f/" + str(r[0])): r for r in items[:n]},
         fixed=True,
         thumbs={
@@ -925,8 +983,8 @@ def kb(n):
     return f"{n / 1024:.1f} КБ".replace(".", ",")
 
 
-def software(f, versions, body, back, photos=(), shot=0):
-    credit = next(
+def game_credit(versions):
+    return next(
         (
             d
             for v in versions
@@ -934,6 +992,10 @@ def software(f, versions, body, back, photos=(), shot=0):
         ),
         None,
     )
+
+
+def software(f, versions, body, back, photos=(), shot=0):
+    credit = game_credit(versions)
     builds = []
     for v in versions[offset() : offset() + 12]:
         key = str(v["id"])
@@ -968,7 +1030,7 @@ def software(f, versions, body, back, photos=(), shot=0):
         downloaded=sum(v["downloads"] for v in versions),
         builds=builds,
         version_count=len(versions),
-        vendor=(f["info"].split(" · ") + [""])[1],
+        badges=game_tags(f["info"], f["genre"], credit["facts"] if credit else None),
         description=body,
         description_link=description_link,
         expanded=expanded,
@@ -1026,6 +1088,13 @@ def game_detail(f):
     nav = more(rows[offset() : offset() + n], rows[offset() :], n, {}) + star_link(
         "file", f["id"]
     )
+    # Keep the WML deck short. Link the primary genre and first developer.
+    credit = game_credit(versions)
+    badges = game_tags(f["info"], f["genre"], credit["facts"] if credit else None)
+    for facet in ("tag", "dev"):
+        if badges[facet]:
+            key, name = next(iter(badges[facet].items()))
+            nav.append((name[:26], url("/files", c=f["cat"], **{facet: key})))
     text = next((v["body"] for v in versions if v["body"]), "")
     return page(
         f["title"],
@@ -1510,9 +1579,11 @@ def files():
         )
     if "c" in args:
         cat = need("select * from categories where id=?", args["c"])
-        if cat["layout"] == "games" and not set(args).intersection(
-            ("ext", "letter", "size", "model")
-        ):
+        if (
+            cat["layout"] == "games"
+            or request.args.get("dev")
+            or request.args.get("tag")
+        ) and not set(args).intersection(("ext", "letter", "size", "model")):
             return games(cat)
         if (
             (
@@ -2698,6 +2769,12 @@ def admin():
             return jump("/admin")
         return page("Администрирование", form=("Войти", [("pw", "Пароль")], "/admin"))
     moby.attach(g.db)
+    if request.method == "GET" and "translation" in request.args:
+        row = need(
+            "select result,error from staging.translations where id=?",
+            request.args["translation"],
+        )
+        return dict(row)
     if request.method == "GET" and "preview" in request.args:
         data = need(
             "select data from staging.shots where file=? order by rowid limit 1 offset ?",
@@ -2719,7 +2796,7 @@ def admin():
     jp = min(10000000, max(0, request.args.get("jp", 0, int)))
     rp = max(0, request.args.get("rp", 0, int))
     jar_where = """ from files where ext='jar' and cat in (select id from categories where layout='games') and (?=0 or cat=?) and (?='' or genre=?)
-        and instr(fold(title||' '||info||' '||variant),?)"""
+        and instr(fold(title||' '||info||' '||variant||' '||original_name),?)"""
     jar_args = (jc, jc, jg, jg, jq.casefold())
     g.db.create_function("fold", 1, str.casefold)
     if request.method == "POST":
@@ -2745,6 +2822,27 @@ def admin():
                 sql("delete from subcategories where cat=? and name=?", i, old)
             sql("insert or ignore into subcategories values(?,?)", i, name)
             return redirect("/admin#categories", 303)
+        if op == "translate":
+            return {"id": translations.submit(g.db, value("body", 3000))}
+        if op == "moby_text":
+            token = value("token", 32)
+            item = need(
+                "select result from staging.jobs where file=? and token=? and state='ready'",
+                i,
+                token,
+            )
+            data = json.loads(item[0])
+            data["body"] = value("body", 3000)
+            data["replace_body"] = bool(request.form.get("replace_body"))
+            sql(
+                "update staging.jobs set result=? where file=? and token=?",
+                json.dumps(data),
+                i,
+                token,
+            )
+            return redirect(
+                url("/admin", jc=jc, jg=jg, jq=jq, jp=jp, rp=rp) + "#java", 303
+            )
         if op == "moby_key":
             if request.form.get("remove"):
                 sql("delete from settings where key='moby_key'")
@@ -2849,11 +2947,17 @@ def admin():
             ).fetchall()
             if not selected:
                 abort(400, "В выборке нет игр")
+            lookup = request.form.get("query", "").strip()[:100]
+            number = request.form.get("moby_id", "").strip().removeprefix("#")
+            if number:
+                if not re.fullmatch(r"[1-9][0-9]{0,9}", number):
+                    abort(400, "Укажите числовой Moby ID")
+                lookup = "#" + number
             added = moby.queue(
                 g.db,
                 [r[0] for r in selected],
                 request.form.getlist("fields"),
-                request.form.get("query", "").strip()[:100],
+                lookup,
                 bool(request.form.get("overwrite")),
             )
             return redirect(
@@ -3217,7 +3321,7 @@ def admin():
         jar_files=one("select count(*)" + jar_where, *jar_args)[0],
         rp=rp,
         jars=sql(
-            f"select min(id) id,title,info,{GAME_SCREENS} screens,variant,genre,preview,cat,ext,count(*) builds"
+            f"select min(id) id,title,info,{GAME_SCREENS} screens,group_concat(distinct coalesce(nullif(original_name,''),nullif(variant,'')||'.jar')) filenames,genre,preview,cat,ext,count(*) builds"
             + jar_where
             + " group by cat,genre,fold(title),publisher(info) order by fold(title),id limit 50 offset ?",
             *jar_args,

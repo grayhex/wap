@@ -168,3 +168,8 @@ html body.admin button:hover {background:#47359b}
 .admin #channels .rss-form label,.admin #channels .rss-form input{display:block;width:100%;min-width:0}
 .admin #channels .rss-form label:nth-of-type(2){grid-column:1/-1}
 .admin #channels summary{overflow-wrap:anywhere}
+.admin .jar-name{display:block;color:#546484;overflow-wrap:anywhere;margin:3px 0}
+.admin #java .draft,.admin .translator{display:block;width:100%;min-width:0}
+.admin .translator [role=status]{display:block;margin:6px 0}
+.admin .translation-preview textarea,.admin .draft textarea{display:block;width:100%;margin:8px 0}
+.admin #java fieldset label{display:flex;flex-wrap:wrap}

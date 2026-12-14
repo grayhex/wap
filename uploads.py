@@ -312,7 +312,7 @@ def import_files(
             if result.startswith("Добавлено"):
                 i = db.execute("select last_insert_rowid()").fetchone()[0]
                 db.execute(
-                    "update files set restricted=?,genre=?,variant=? where id=?",
+                    "update files set restricted=?,genre=?,variant=?,original_name=? where id=?",
                     (
                         restricted,
                         genre
@@ -325,6 +325,7 @@ def import_files(
                             else "Прочее"
                         ),
                         path.stem[:60] if ext == "jar" else "",
+                        name if ext == "jar" else "",
                         i,
                     ),
                 )

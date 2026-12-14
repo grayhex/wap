@@ -1,8 +1,9 @@
 {% if game_rows and href in game_rows %}
 {% set item=game_rows[href] %}
 <div class="line gc-row">{% if graphics %}<img class="gc-preview" width="32" height="32" src="{{thumbs[href]}}" alt=""/>{% endif %}<a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}"><b>{{label|xmltext}}</b></a>
-{% set maker=item[7].split(' · ')[1] %}{% if maker %}<br/>{{maker|xmltext}}{% endif %}
-<br/><span>{{item[4]|xmltext}} · ↓{{item[5]}}</span>
+{% set badges=game_tags[href] %}
+{% if badges.dev %}<br/>{% for key,name in badges.dev.items() %}<a href="{{u('/files',c=game_section,dev=key)}}">{{name|xmltext}}</a>{{', ' if not loop.last}}{% endfor %}{% endif %}
+<br/><span>{% for key,name in badges.tag.items() %}<a href="{{u('/files',c=game_section,tag=key)}}">{{name|xmltext}}</a>{{', ' if not loop.last}}{% endfor %} · ↓{{item[5]}}</span>
 {% if item[6] %}<br/><span>{{item[6]|replace('x','×')|replace(',', ' · ')|xmltext}}</span>{% endif %}</div>
 {% elif media_rows and href in media_rows %}
 {% set f=media_rows[href] %}
@@ -12,5 +13,5 @@
 <span>{{f.size|replace('x','×')}} {{kb(f.bytes)}}</span><br/>
 <a href="{{asset('/d/'~f.id~'.'~f.ext)}}">{% if graphics %}<img src="/static/categories/download.png" alt=""/> {% endif %}{{f.ext|upper}}</a>{% if f.size=='72x14' %} · <a href="{{asset('/d/'~f.id~'.otb')}}">OTB</a>{% endif %}</div>
 {% else %}
-<div class="line">{% if graphics %}<img src="/static/categories/{{topics.get(href,'folder')}}.png" width="16" height="16" alt=""/> {% endif %}<a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{{label|xmltext}}</a></div>
+<div class="line"><a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{% if graphics %}<img src="/static/categories/{{topics.get(href,'folder')}}.png" width="16" height="16" alt=""/> {% endif %}{{label|xmltext}}</a></div>
 {% endif %}
