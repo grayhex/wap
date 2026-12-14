@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" class="{{'cms' if admin_panel else g.skin}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}{% if not home %} — GPRS club{% endif %}</title>
-<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=7"><script src="/static/main.js?r=7" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css?r=7"><script defer src="/static/cms.js?r=7"></script>{% endif %}</head>
+<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=9"><script src="/static/main.js?r=9" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css?r=9"><script defer src="/static/cms.js?r=9"></script>{% endif %}</head>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{g.csrf}}">{% endmacro %}
 {% macro logout() %}<form action="{{u('/logout')}}" method="post">{{csrf()}}<button>Выйти</button></form>{% endmacro %}
 {% macro thumb(f) %}
@@ -11,13 +11,14 @@
 {% if note %}<p>{{note}}</p>{% endif %}
 {% for label,href in rows %}
 {% if shelf and loop.index==shelf_start %}<h2>Книги</h2>{% endif %}
-<div><a href="{{href}}">{% if thumbs and href in thumbs %}<img class="thumb jar-icon" src="{{thumbs[href]}}" alt="">{% elif request.path=='/books' and not alphabet %}<img class="rowicon" src="/static/reader.png" alt="">{% elif icons and loop.index<=icons|length %}<img class="rowicon" src="/static/i{{icons[loop.index0]}}.png" alt="">{% endif %}{{label}}</a></div>
+{% if topics is defined or (game_rows and href in game_rows) %}{% include 'catalog-row.html' %}{% else %}
+<div><a href="{{href}}">{% if thumbs and href in thumbs %}<img class="thumb jar-icon" src="{{thumbs[href]}}" alt="">{% elif request.path=='/books' and not alphabet %}<img class="rowicon" src="/static/reader.png" alt="">{% elif icons and loop.index<=icons|length %}<img class="rowicon" src="/static/i{{icons[loop.index0]}}.png" alt="">{% endif %}{{label}}</a></div>{% endif %}
 {% endfor %}
 {% endmacro %}
 <body class="{{'admin' if request.path=='/admin'}}">
 <header>
 {% if home %}<div class="welcome">ДОБРО ПОЖАЛОВАТЬ</div>{% endif %}
-<a class="brand{{' original' if not custom_logo}}" href="{{u()}}"><img src="{{ ('/brand/hd.png' if g.skin=='dark' else '/brand/h.png') if custom_logo else '/static/gprs.svg?r=7'}}" alt="GPRS club"></a>
+<a class="brand{{' original' if not custom_logo}}" href="{{u()}}"><img src="{{ ('/brand/hd.png' if g.skin=='dark' else '/brand/h.png') if custom_logo else '/static/gprs.svg?r=9'}}" alt="GPRS club"></a>
 <nav><div>
 {% if g.user %}<a href="{{u('/account')}}">{{g.user.name}}</a> | <a class="mail-count" href="{{u('/mail')}}">Письма +{{g.unread}}</a>{% if g.chat %} | <a class="chat-count" href="{{u('/chat')}}">Чат +{{g.new_chat}} · {{g.chat.name|xmltext}}</a>{% endif %}{% else %}<a href="{{u('/login')}}">Вход</a> | <a href="{{u('/register')}}">Регистрация</a>{% endif %}
 </div>
@@ -49,7 +50,7 @@
 {{entry(21,u('/books'),'Библиотека',counts.books)}}
 {% if channels %}
 <h2><i class="i14"></i><a href="{{u('/feeds')}}">Ленты [{{channels|sum(attribute=2)}}]</a></h2>
-{% for kind,name,n in channels %}{{entry({'weather':22,'news':20,'stars':23,'jokes':24}[kind],u('/feeds/'~kind),name,n)}}{% endfor %}
+{% for kind,name,n in channels %}{{entry({'weather':22,'news':20,'stars':23,'jokes':24,'bash':25}[kind],u('/feeds/'~kind),name,n)}}{% endfor %}
 {% endif %}
 <h2><i class="i9"></i>Общение</h2>
 {% for label,href,n in community %}{{entry([9,10,25,11][loop.index0],href,label,n)}}{% endfor %}
@@ -67,13 +68,15 @@
 <button>Найти</button><a href="{{u('/files')}}">Сбросить</a></form>
 {% if catalog %}</details>
 {% for f in files %}
+{% set href=u('/f/'~f.id) %}
+{% if media_rows and href in media_rows %}{% include 'catalog-row.html' %}{% else %}
 <div class="item">
 <a class="card" href="{{u('/f/'~f.id)}}">{% if f.preview %}{{thumb(f)}}{% elif f.ext in ('jar','sis','sisx','py') %}<img class="thumb jar-icon" src="/static/app32.png" alt="">{% endif %}{{f.title}}</a><br>
 <small>{% if f.size %}{{f.size}} / {% endif %}{{f.bytes}} Б{% if f.downloads %} · ↓{{f.downloads}}{% endif %}</small>
 [<a href="/d/{{f.id}}.{{f.ext}}">{{f.ext|upper}}</a>]
 {% if f.size=='72x14' %}[<a href="/d/{{f.id}}.otb">OTB</a>]{% endif %}
 {% if f.ext=='jar' %}[<a href="/d/{{f.id}}.jad">JAD</a>]{% endif %}
-</div>
+</div>{% endif %}
 {% endfor %}
 {{links()}}
 {% endif %}

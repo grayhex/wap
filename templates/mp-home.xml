@@ -15,6 +15,6 @@
 <div class="line">{{icon('i20')}}<a href="{{u('/journal')}}">Новости и статьи</a> [{{counts.articles}}]</div>
 {{entry('reader',u('/books'),'Библиотека',counts.books,9)}}
 {% if channels %}<p class="sub"><a href="{{u('/feeds')}}">Ленты [{{channels|sum(attribute=2)}}]</a></p>
-{% for kind,name,n in channels %}<div class="line">{{icon({'weather':'i22','news':'i20','stars':'i23','jokes':'i24'}[kind])}}<a href="{{u('/feeds/'~kind)}}">{{name}}</a> [{{n}}]</div>{% endfor %}{% endif %}
+{% for kind,name,n in channels %}<div class="line">{{icon({'weather':'i22','news':'i20','stars':'i23','jokes':'i24','bash':'i25'}[kind])}}<a href="{{u('/feeds/'~kind)}}">{{name}}</a> [{{n}}]</div>{% endfor %}{% endif %}
 <p class="sub">Общение</p><div class="club">
 {% for label,href,n in community %}{{entry(['i9','i10','i25','i11'][loop.index0],href,label,n,loop.index+4)}}{% endfor %}</div>

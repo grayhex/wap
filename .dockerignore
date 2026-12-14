@@ -18,7 +18,7 @@ reader/build.sh
 !studios.py
 !tones.py
 !variants.py
-!archive_tools/
+!moby.py
 **/__pycache__
 **/*.pyc
 !branding.py

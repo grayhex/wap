@@ -57,8 +57,43 @@ PICTURES = {
     "adult": "Эротика",
     "other": "Прочее",
 }
-LABELS = GAMES | APPS | PICTURES
+VIDEO = {
+    "clips": "Клипы",
+    "humor": "Юмор",
+    "cartoons": "Мультфильмы",
+    "films": "Фильмы",
+    "trailers": "Трейлеры",
+    "sport": "Спорт",
+    "other": "Прочее",
+}
+LABELS = GAMES | APPS | PICTURES | VIDEO
 SLUGS = {label: slug for slug, label in LABELS.items()}
+
+
+def icon(name, fallback="other"):
+    key = SLUGS.get(name)
+    if key in GAMES or key in PICTURES or key in VIDEO:
+        return key
+    return {
+        "communication": "online",
+        "internet": "online",
+        "bluetooth": "online",
+        "messengers": "cartoons",
+        "sms": "cartoons",
+        "media": "films",
+        "players": "clips",
+        "system": "mods",
+        "fun": "funny",
+        "maps": "adventure",
+        "emulators": "arcade",
+        "archives": "folder",
+        "clock": "simulation",
+        "education": "logic",
+        "office": "board",
+        "dictionaries": "info",
+        "books": "quests",
+        "news": "info",
+    }.get(key, fallback)
 
 
 def slug(name):
@@ -85,7 +120,9 @@ def options(db, cats):
     result = {}
     for c in cats:
         defaults = (
-            GAMES if c["layout"] == "games" else {2: APPS, 5: PICTURES}.get(c["id"], {})
+            GAMES
+            if c["layout"] == "games"
+            else {2: APPS, 5: PICTURES, 8: VIDEO}.get(c["id"], {})
         )
         result[c["id"]] = set(defaults.values())
     for cat, name in db.execute(

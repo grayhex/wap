@@ -36,6 +36,7 @@ import cms
 import feeds
 import logos
 import midlet
+import moby
 import phones
 import sections
 import studios
@@ -80,6 +81,7 @@ ROOT.mkdir(exist_ok=True, parents=True)
 def connect():
     db = sqlite3.connect(ROOT / "signal.db", timeout=10)
     db.row_factory = sqlite3.Row
+    db.create_function("fold", 1, str.casefold)
     db.create_function("publisher", 1, variants.publisher)
     db.execute("pragma foreign_keys=on")
     return db
@@ -103,7 +105,7 @@ def init():
   create table if not exists messages(id integer primary key,sender integer references users on delete cascade,recipient integer references users on delete cascade,body text,created default current_timestamp,seen integer default 0);
   create index if not exists inbox on messages(recipient,sender,id);
   create index if not exists outbox on messages(sender,recipient,id);
-  create table if not exists rejar(crc text primary key,title text,vendor text,version text,screen text,genre text,description text);
+  create table if not exists game_info(file integer primary key references files on delete cascade,moby_id integer,facts text);
   create table if not exists settings(key text primary key,value text not null);
   create table if not exists hidden_feeds(kind text primary key);
   """)
@@ -159,6 +161,9 @@ def init():
             db.execute("create index files_subcategory on files(cat,genre)")
             db.execute("delete from settings where key in ('logo_x','logo_xd')")
             db.execute("pragma user_version=13")
+        if db.execute("pragma user_version").fetchone()[0] < 14:
+            db.execute("drop table if exists rejar")
+            db.execute("pragma user_version=14")
         feeds.export(db)
 
 
@@ -290,6 +295,16 @@ def before():
             request.method == "POST"
             and not request.args.get("s")
             and session.get("uid")
+        ):
+            g.v = "h"
+        elif request.host.partition(":")[0].lower() == (
+            os.getenv("WAP_DOMAIN") or "wap.gprs-club.ru"
+        ):
+            g.v = "x"
+        elif (
+            request.host.partition(":")[0].lower()
+            == (os.getenv("DOMAIN") or "gprs-club.ru")
+            and request.is_secure
         ):
             g.v = "h"
         else:
@@ -498,8 +513,10 @@ def xml(s):
 app.jinja_env.filters["xmltext"] = xml
 app.jinja_env.globals.update(
     u=url,
+    kb=lambda size: kb(size),
     switch_version=switch_version,
     slug=sections.slug,
+    topic_icon=sections.icon,
     asset=lambda path: asset(path),
     models=MODELS,
     fields={
@@ -570,7 +587,7 @@ def page(title, rows=(), note="", form=None, **data):
             data["icons"] = [15, 16, 17, 18, 19, 12, 16]
         elif request.path == "/feeds":
             data["icons"] = [
-                {"weather": 22, "news": 20, "stars": 23, "jokes": 24}[kind]
+                {"weather": 22, "news": 20, "stars": 23, "jokes": 24, "bash": 25}[kind]
                 for kind, _, _ in streams()
             ]
         elif (
@@ -614,7 +631,9 @@ def page(title, rows=(), note="", form=None, **data):
 
 def categories():
     return sql(
-        "select categories.*,count(files.id) n from categories left join files on cat=categories.id group by categories.id"
+        """select categories.*,count(files.id) builds, count(case when ext='jar' then 1 end) jars,
+        case when layout='games' then count(distinct case when ext='jar' then genre||char(0)||fold(title)||char(0)||publisher(info) end)
+        else count(files.id) end n from categories left join files on cat=categories.id group by categories.id"""
     ).fetchall()
 
 
@@ -830,7 +849,7 @@ def games(cat):
     n = 4 if g.v == "w" else 18
     if not genre and not q and sort not in ("new", "top", "all"):
         items = sql(
-            "select genre,count(distinct fold(title)||char(0)||publisher(info)) from files where cat=? group by genre order by fold(genre) limit ? offset ?",
+            "select genre,count(distinct fold(title)||char(0)||publisher(info)) from files where cat=? and ext='jar' group by genre order by fold(genre) limit ? offset ?",
             c,
             n + 1,
             offset(),
@@ -844,6 +863,13 @@ def games(cat):
             more(rows, items, n, {"c": c}),
             form=("Найти", [("q", "Название игры")], "/files"),
             game_cat=c,
+            topics={
+                url("/files", c=c, genre=sections.slug(name)): sections.icon(
+                    name, "arcade"
+                )
+                for name, _ in items[:n]
+            },
+            game_total=next(r for r in categories() if r["id"] == c),
             limit=48,
             quick_games=[
                 ("Новинки", url("/files", c=c, sort="new")),
@@ -856,7 +882,7 @@ def games(cat):
         sort if sort in ("new", "top") else default_order(c), "fold(title)"
     )
     items = sql(
-        f"""select min(id),title,count(*),max(case when preview then id end) from files where cat=? and (?='' or genre=?) and instr(fold(title),?) group by genre,fold(title),publisher(info) order by {order},min(id) limit ? offset ?""",
+        f"""select min(id),title,count(*),max(case when preview then id end),genre,sum(downloads),group_concat(distinct nullif(size,'')),max(info) from files where ext='jar' and cat=? and (?='' or genre=?) and instr(fold(title),?) group by genre,fold(title),publisher(info) order by {order},min(id) limit ? offset ?""",
         c,
         genre,
         genre,
@@ -864,7 +890,7 @@ def games(cat):
         n + 1,
         offset(),
     ).fetchall()
-    rows = [(f"{t} [{count}]", url("/f/" + str(i))) for i, t, count, _ in items[:n]]
+    rows = [(f"{t} [{count}]", url("/f/" + str(i))) for i, t, count, *_ in items[:n]]
     return page(
         genre or cat["name"],
         more(
@@ -874,12 +900,13 @@ def games(cat):
             {"c": c, "genre": sections.slug(genre), "q": q, "sort": sort or "all"},
         ),
         "" if items else "Не найдено",
+        game_rows={url("/f/" + str(r[0])): r for r in items[:n]},
         fixed=True,
         thumbs={
             url("/f/" + str(i)): asset("/preview/" + str(pic))
             if pic
             else "/static/game32.png"
-            for i, _, _, pic in items[:n]
+            for i, _, _, pic, *_ in items[:n]
         },
         back=url("/files", c=c),
     )
@@ -890,6 +917,14 @@ def kb(n):
 
 
 def software(f, versions, body, back, photos=(), shot=0):
+    credit = next(
+        (
+            d
+            for v in versions
+            if (d := one("select * from game_info where file=?", v["id"]))
+        ),
+        None,
+    )
     builds = []
     for v in versions[offset() : offset() + 12]:
         key = str(v["id"])
@@ -909,7 +944,11 @@ def software(f, versions, body, back, photos=(), shot=0):
         f["title"],
         more([], versions[offset() :], 12, {}) + star_link("file", f["id"]),
         software=f,
+        facts=json.loads(credit["facts"]) if credit else {},
+        moby_id=credit["moby_id"] if credit else None,
+        downloaded=sum(v["downloads"] for v in versions),
         builds=builds,
+        version_count=len(versions),
         vendor=(f["info"].split(" · ") + [""])[1],
         description=body,
         photos=photos,
@@ -1412,7 +1451,9 @@ def folders():
     if ext:
         links.append(("К форматам", url("/folders", c=c)))
     links.append(("Все файлы раздела", url("/files", c=c, all=1)))
-    return page(title, links, alphabet=bool(ext))
+    return page(
+        title, links, alphabet=bool(ext), topics={href: "folder" for _, href in links}
+    )
 
 
 @app.get("/files")
@@ -1436,7 +1477,7 @@ def files():
             more(
                 [
                     (
-                        f"Все файлы [{sum(c['n'] for c in cats)}]",
+                        f"Все файлы [{sum(c['builds'] for c in cats)}]",
                         url("/files", all=1),
                     ),
                     *catrows(cats[offset() : offset() + n]),
@@ -1454,7 +1495,8 @@ def files():
             return games(cat)
         if (
             (
-                cat["id"] in (2, 5)
+                cat["id"] in (2, 5, 8)
+                or cat["layout"] == "genres"
                 or one("select 1 from subcategories where cat=?", cat["id"])
             )
             and set(args) == {"c"}
@@ -1477,7 +1519,20 @@ def files():
             ]
             rows.append(("Все файлы", url("/files", c=cat["id"], all=1)))
             return page(
-                cat["name"], more(rows, groups, n, {"c": cat["id"]}), back=url("/files")
+                cat["name"],
+                more(rows, groups, n, {"c": cat["id"]}),
+                back=url("/files"),
+                topics={
+                    url(
+                        "/files", c=cat["id"], genre=sections.slug(name)
+                    ): sections.icon(
+                        name,
+                        {5: "wallpapers", 8: "films", 4: "clips"}.get(
+                            cat["id"], "other"
+                        ),
+                    )
+                    for name, _ in groups[:n]
+                },
             )
         if request.args.get("genre"):
             args["genre"] = request.args["genre"][:40]
@@ -1541,7 +1596,7 @@ def files():
     title = next((c["name"] for c in cats if str(c["id"]) == args.get("c")), "Загрузки")
     title = {"top": "Чаще скачивают", "new": "Новые файлы"}.get(args.get("sort"), title)
     if "genre" in args:
-        title = sections.resolve(g.db, args["c"], args["genre"])
+        title += " / " + sections.resolve(g.db, args["c"], args["genre"])
     folder_url = None
     if "c" in args and cat["layout"] != "flat" and "genre" not in args:
         folder_url = url("/folders", c=args["c"], ext=args.get("ext", ""))
@@ -1569,7 +1624,14 @@ def files():
             {**args, "all": 1} if "all" in request.args or not args else args,
         ),
         "" if items else "Ничего не найдено",
+        media_rows={
+            url("/f/" + str(r["id"])): r
+            for r in items[:n]
+            if r["ext"] in ("jpg", "jpeg", "png", "gif", "wbmp", "3gp", "mp4")
+        },
         catalog=True,
+        new_files=url("/files", **(args | {"sort": "new"})),
+        top_files=url("/files", **(args | {"sort": "top"})),
         folder_url=folder_url,
         logo_grid=bool(items) and all(f["size"] == "72x14" for f in items[:n]),
         cats=cats,
@@ -2614,6 +2676,14 @@ def admin():
             session["admin"] = True
             return jump("/admin")
         return page("Администрирование", form=("Войти", [("pw", "Пароль")], "/admin"))
+    moby.attach(g.db)
+    if request.method == "GET" and "preview" in request.args:
+        data = need(
+            "select data from staging.shots where file=? order by rowid limit 1 offset ?",
+            request.args.get("preview", type=int),
+            request.args.get("shot", 0, int),
+        )
+        return Response(data[0], mimetype="image/jpeg")
     fc = request.args.get("fc", 0, int)
     fq = request.args.get("fq", "").strip()[:48]
     where = " from files where (?=0 or cat=?) and instr(fold(title||' '||variant),?)"
@@ -2627,7 +2697,7 @@ def admin():
     jq = request.args.get("jq", "").strip()[:48]
     jp = min(10000000, max(0, request.args.get("jp", 0, int)))
     rp = max(0, request.args.get("rp", 0, int))
-    jar_where = """ from files where ext='jar' and (?=0 or cat=?) and (?='' or genre=?)
+    jar_where = """ from files where ext='jar' and cat in (select id from categories where layout='games') and (?=0 or cat=?) and (?='' or genre=?)
         and instr(fold(title||' '||info||' '||variant),?)"""
     jar_args = (jc, jc, jg, jg, jq.casefold())
     g.db.create_function("fold", 1, str.casefold)
@@ -2654,12 +2724,25 @@ def admin():
                 sql("delete from subcategories where cat=? and name=?", i, old)
             sql("insert or ignore into subcategories values(?,?)", i, name)
             return redirect("/admin#categories", 303)
-        if op == "start_index":
-            variants.prepare()
+        if op == "moby_key":
+            if request.form.get("remove"):
+                sql("delete from settings where key='moby_key'")
+            else:
+                sql(
+                    "insert or replace into settings values('moby_key',?)",
+                    value("key", 256),
+                )
+            feeds.export(g.db)
             return redirect("/admin#java", 303)
-        if op == "rejar":
-            variants.load_rejar(g.db, request.files.get("index"))
+        if op == "moby_cancel":
+            sql("delete from staging.jobs where state='waiting'")
             return redirect("/admin#java", 303)
+        if op == "moby_clear":
+            moby.clear(g.db, i or None)
+            return redirect("/admin#java", 303)
+        if op == "moby_publish":
+            total = moby.publish(g.db, i or None)
+            return redirect(url("/admin", imported=total) + "#java", 303)
         if op == "enrich":
             ids = request.form.getlist("jars", type=int)
             if not 1 <= len(ids) <= 100:
@@ -2730,9 +2813,8 @@ def admin():
         if op in ("wall", "tone"):
             return studios.process(g.db, op)
         if op == "lookup":
-            targets = request.form.getlist("target")
-            if not targets or not set(targets) <= set(variants.TARGETS):
-                abort(400, "Отметьте разрешения")
+            if not one("select 1 from settings where key='moby_key'"):
+                abort(400, "Сохраните ключ MobyGames")
             query = "select min(id)" + jar_where
             params = list(jar_args)
             if not request.form.get("all_jars"):
@@ -2742,35 +2824,26 @@ def admin():
                 query += " and id in (" + ",".join("?" for _ in selected) + ")"
                 params.extend(selected)
             selected = sql(
-                query + " group by cat,genre,title,publisher(info)", *params
+                query + " group by cat,genre,fold(title),publisher(info)", *params
             ).fetchall()
             if not selected:
                 abort(400, "В выборке нет игр")
-            added = sum(variants.enqueue(g.db, row[0], targets) for row in selected)
-            return redirect(
-                url(
-                    "/admin",
-                    jc=jc,
-                    jg=jg,
-                    jq=jq,
-                    jp=jp,
-                    added=added,
-                    processed=len(selected),
-                )
-                + "#java",
-                303,
+            added = moby.queue(
+                g.db,
+                [r[0] for r in selected],
+                request.form.getlist("fields"),
+                request.form.get("query", "").strip()[:100],
+                bool(request.form.get("overwrite")),
             )
-        elif op == "dismiss":
-            variants.dismiss(i)
-            return redirect("/admin#java", 303)
-        elif op == "accept":
-            variants.publish(g.db, i, value("sha"))
-            return redirect("/admin#java", 303)
+            return redirect(
+                url("/admin", jc=jc, jg=jg, jq=jq, jp=jp, added=added) + "#java", 303
+            )
         elif op == "city":
             city = value("city")
             if city not in feeds.CITIES:
                 abort(400)
             sql("insert or replace into settings values('city',?)", city)
+            return redirect("/admin#channels", 303)
         elif op == "menu":
             if i:
                 sql(
@@ -2935,7 +3008,6 @@ def admin():
                     sql("update categories set layout='games' where id=?", dest)
             elif request.form.get("layout"):
                 abort(400, "Выберите раздел или вид контента")
-            previous = one("select coalesce(max(id),0) from files")[0]
             results = import_files(
                 g.db,
                 request.files.getlist("files"),
@@ -2945,13 +3017,8 @@ def admin():
                 request.form.get("genre", "").strip()[:40],
                 cms.access(),
                 request.form.get("game", "").strip()[:70],
+                from_folders=kind == 4 and request.form.get("layout") == "genres",
             )
-            if kind == 1 and request.form.get("autofind"):
-                for row in sql(
-                    "select min(id) from files where id>? and ext='jar' group by cat,title,genre,publisher(info)",
-                    previous,
-                ):
-                    variants.enqueue(g.db, row[0], variants.TARGETS)
         elif op == "theme":
             skin = value("skin")
             if skin not in SKINS:
@@ -3020,6 +3087,7 @@ def admin():
                 abort(400)
             if not sql("delete from hidden_feeds where kind=?", kind).rowcount:
                 sql("insert into hidden_feeds values(?)", kind)
+            return redirect("/admin#channels", 303)
         elif op in ["category", "rename"]:
             try:
                 name = value("name", 32)
@@ -3086,8 +3154,9 @@ def admin():
             *args,
             offset(),
         ).fetchall(),
-        index_ready=variants.index_ready(),
-        rejar_count=one("select count(*) from rejar")[0],
+        has_key=bool(one("select 1 from settings where key='moby_key'")),
+        moby_fields=moby.FIELDS,
+        review=moby.summary(g.db, rp),
         latest=sql(
             "select id,title,ext,downloads,bytes from files order by id desc limit 6"
         ).fetchall(),
@@ -3096,7 +3165,6 @@ def admin():
         ),
         sizes=studios.SIZES,
         formats=tones.FORMATS,
-        targets=variants.TARGETS,
         fg=fg,
         groups=sections.options(g.db, categories()),
         branches=sql(
@@ -3110,21 +3178,25 @@ def admin():
         },
         jc=jc,
         jar_groups=sql(
-            "select genre,count(*) n from files where ext='jar' and (?=0 or cat=?) group by genre order by fold(genre)",
+            "select genre,count(*) n from files where ext='jar' and cat in (select id from categories where layout='games') and (?=0 or cat=?) group by genre order by fold(genre)",
             jc,
             jc,
         ).fetchall(),
         jg=jg,
         jq=jq,
         jp=jp,
-        jar_count=one("select count(*)" + jar_where, *jar_args)[0],
-        preparing=(variants.SPOOL / "prepare").exists(),
-        archive=variants.state(g.db, rp),
+        jar_count=one(
+            "select count(*) from (select 1"
+            + jar_where
+            + " group by cat,genre,fold(title),publisher(info))",
+            *jar_args,
+        )[0],
+        jar_files=one("select count(*)" + jar_where, *jar_args)[0],
         rp=rp,
         jars=sql(
-            "select id,title,info,size,variant,genre,preview,cat,ext"
+            "select min(id) id,title,info,size,variant,genre,preview,cat,ext,count(*) builds"
             + jar_where
-            + " order by fold(title),id limit 50 offset ?",
+            + " group by cat,genre,fold(title),publisher(info) order by fold(title),id limit 50 offset ?",
             *jar_args,
             jp,
         ),

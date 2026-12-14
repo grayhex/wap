@@ -40,16 +40,22 @@ function updateSelection(){
   currentPage.checked=n>0&&n===entries.length;
   currentPage.indeterminate=n>0&&n<entries.length;
   for(const item of entries)item.disabled=whole.checked;
-  javaForm.querySelector("[value=enrich]").disabled=whole.checked||!n;
-  javaForm.querySelector("[value=lookup]").disabled=(!whole.checked&&!n)||!entries.length||!javaForm.querySelector("[name=target]:checked");
+  javaForm.elements.query.disabled=whole.checked||n!==1;
+  javaForm.querySelector("[value=lookup]").disabled=(!whole.checked&&!n)||!entries.length||!javaForm.querySelector("[name=fields]:checked");
   document.querySelector("#jar-count").textContent=whole.checked?"На всех страницах":"Отмечено · "+n;
 }
 currentPage.onchange=()=>{for(const item of entries)item.checked=currentPage.checked;};
 javaForm.onchange=updateSelection;
 javaForm.onsubmit=e=>{
-  if(whole.checked&&!confirm("Искать версии для всех игр по фильтру на всех страницах?"))e.preventDefault();
+  if(whole.checked&&!confirm("Запросить данные MobyGames для всех игр по фильтру на всех страницах?"))e.preventDefault();
 };
 updateSelection();
+document.querySelector("#cancel-waiting")?.addEventListener("submit",e=>{
+  if(!confirm("Отменить все оставшиеся запросы? Готовые результаты сохранятся."))e.preventDefault();
+});
+document.querySelector("#apply-ready")?.addEventListener("submit",e=>{
+  if(!confirm("Применить все готовые карточки на всех страницах с выбранными при запросе настройками?"))e.preventDefault();
+});
 const wall=document.querySelector("#wall form"), canvas=wall.querySelector("canvas"),ctx=canvas.getContext("2d");
 const original=new Image();
 let frame,sourceURL;

@@ -32,6 +32,8 @@ def check(host, path, proto, status, mime=None):
 
 
 if __name__ == "__main__":
+    check("gprs-club.ru", "/", "https", 200, "text/html")
+    check("wap.gprs-club.ru", "/", "http", 200, "application/xhtml+xml")
     check("gprs-club.ru", "/admin", "https", 200, "text/html")
     check("gprs-club.ru", "/admin", "http", 403)
     check("wap.gprs-club.ru", "/?v=w", "http", 200, "text/vnd.wap.wml")

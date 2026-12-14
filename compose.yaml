@@ -8,7 +8,6 @@ services:
       - exchange:/exchange
       - cache:/cache:ro
       - rss:/rss
-      - gameindex:/index:ro
     environment:
       FEED_DIR: /cache
       RSS_CONFIG: /rss/config.json
@@ -18,23 +17,6 @@ services:
       SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}
     networks: [backend]
-  archive:
-    profiles: [archive]
-    image: gprs-club-local:latest
-    pull_policy: never
-    command: python variants.py
-    environment:
-      GAME_QUEUE: /exchange
-    volumes: [exchange:/exchange, gameindex:/index]
-    networks: [outbound]
-    restart: unless-stopped
-    mem_limit: 192m
-    cpus: 0.5
-    pids_limit: 24
-    security_opt: [no-new-privileges:true]
-    logging:
-      driver: local
-      options: {max-size: "2m", max-file: "2"}
   feeds:
     image: gprs-club-local:latest
     pull_policy: never
@@ -43,7 +25,9 @@ services:
     environment:
       FEED_DIR: /cache
       RSS_CONFIG: /rss/config.json
+      GAME_QUEUE: /exchange
     volumes:
+      - exchange:/exchange
       - cache:/cache
       - rss:/rss:ro
     networks: [outbound]
@@ -90,6 +74,5 @@ volumes:
   cache:
   rss:
   exchange:
-  gameindex:
   content:
   certs:

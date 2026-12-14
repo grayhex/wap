@@ -515,61 +515,189 @@ class Portal(unittest.TestCase):
             self.assertEqual(r.status_code, 200, fmt)
             inspect(r.data, fmt)
 
-    def test_archive_automatic(self):
-        import hashlib
-        import json
-        import sqlite3
+    def test_section_icons(self):
+        import sections
 
-        import variants
+        for name in sections.LABELS.values():
+            for suffix in ("png", "wbmp"):
+                icon = Path("static/categories") / f"{sections.icon(name)}.{suffix}"
+                self.assertTrue(icon.is_file(), icon)
+
+    def test_moby_j2me_review(self):
+        from contextlib import closing
+
+        import moby
 
         self.admin()
+        self.assertEqual(
+            self.post("/admin", op="moby_key", key="private-key").status_code, 303
+        )
+        self.assertNotIn("private-key", self.client.get("/admin").text)
+        result = {
+            "game_id": 32953,
+            "title": "Darkest Fear",
+            "platforms": [{"platform_id": 45, "release_date": "2005-12-15"}],
+            "genres": [{"name": "Adventure"}],
+            "moby_score": 7.2,
+            "developers": [{"company_name": "Rovio"}],
+            "description": "<p>Описание</p>",
+            "screenshots": [
+                {
+                    "platform_id": 2,
+                    "images": [{"image_url": "https://cdn.mobygames.com/wrong"}],
+                },
+                {
+                    "platform_id": 45,
+                    "images": [
+                        {"image_url": "https://untrusted.example/1"},
+                        {"image_url": "https://cdn.mobygames.com/shot.jpg"},
+                    ],
+                },
+            ],
+        }
         with (
-            tempfile.TemporaryDirectory() as tmp,
-            patch.object(variants, "SPOOL", Path(tmp)),
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(moby, "ROOT", Path(folder)),
+            closing(connect()) as db,
         ):
-            folder = Path(tmp) / "11"
-            r = self.post("/admin", op="lookup", jars=11, target="128x160")
-            self.assertEqual(r.status_code, 303)
-            job = json.loads((folder / "request").read_text())
-            data = io.BytesIO(Path("seed/Guess.jar").read_bytes())
-            splash = io.BytesIO()
-            Image.new("RGB", (128, 160)).save(splash, "PNG")
-            with zipfile.ZipFile(data, "a") as jar:
-                jar.writestr("splash.png", splash.getvalue())
-            raw = data.getvalue()
-            sha = hashlib.sha256(raw).hexdigest()
-            db = sqlite3.connect(":memory:")
-            db.execute(
-                "create table builds(id integer,sha256,filename,size,version,titleKey,vendorKey)"
-            )
-            db.execute(
-                "insert into builds values(1,?,'original.jar',?,'1',?,?)",
-                (sha, len(raw), *job["identity"]),
-            )
+            moby.attach(db)
+            orig = db.execute("select body,genre from files where id=11").fetchone()
+            try:
+                r = self.post(
+                    "/admin",
+                    op="lookup",
+                    jars=11,
+                    fields=list(moby.FIELDS),
+                    query="#32953",
+                    overwrite=1,
+                )
+                self.assertEqual(r.status_code, 303)
+                with (
+                    patch.object(
+                        moby,
+                        "api",
+                        side_effect=[
+                            {
+                                "platforms": [
+                                    {"platform_name": "J2ME", "platform_id": 45}
+                                ]
+                            },
+                            {"games": [result]},
+                        ],
+                    ) as api,
+                    patch.object(
+                        moby, "fetch", return_value=Path("seed/fog.jpg").read_bytes()
+                    ) as fetch,
+                ):
+                    _, platform = moby.process(db, "test", None)
+                    moby.process(db, "test", platform)
+                    self.assertEqual(api.call_args.kwargs["platform"], 45)
+                    self.assertEqual(api.call_args.kwargs["id"], "32953")
+                    fetch.assert_called_once_with(
+                        "https://cdn.mobygames.com/shot.jpg", 4 * 1024**2
+                    )
+                self.assertNotIn("MobyGames #32953", self.client.get("/f/11").text)
+                self.assertIn("#32953", self.client.get("/admin").text)
+                self.assertEqual(
+                    self.client.get("/admin?preview=11").mimetype, "image/jpeg"
+                )
+                self.assertEqual(
+                    self.post("/admin", op="moby_publish").status_code, 303
+                )
+                for version in ("x", "h"):
+                    card = self.client.get(f"/f/11?v={version}")
+                    self.assertIn("MobyGames #32953", card.text)
+                    self.assertIn("2005-12-15", card.text)
+                    self.assertIn("Rovio", card.text)
+                    self.assertIn("/image/", card.text)
+                    self.assertIn("Описание", card.text)
+                self.assertIn("genre=adventure", self.client.get("/files?c=1").text)
+                self.post(
+                    "/admin",
+                    op="lookup",
+                    jars=11,
+                    fields=["body"],
+                    query="#32953",
+                    overwrite=1,
+                )
+                with patch.object(moby, "api", return_value={"games": [result]}):
+                    moby.process(db, "test", 45)
+                self.assertEqual(
+                    self.post("/admin", op="moby_publish").status_code, 303
+                )
+                self.assertIn("2005-12-15", self.client.get("/f/11?v=x").text)
+                self.post("/admin", op="lookup", jars=11, fields=["body"])
+                with patch.object(moby, "api", return_value={"games": [result]}):
+                    moby.process(db, "test", 45)
+                self.assertEqual(moby.summary(db, 0)["counts"], {"empty": 1})
+                self.post("/admin", op="moby_clear")
+                self.assertEqual(moby.summary(db, 0)["done"], 0)
+            finally:
+                with db:
+                    db.execute("delete from game_info where file=11")
+                    db.execute("delete from pictures where file=11")
+                    db.execute(
+                        "update files set body=?,genre=? where id=11", tuple(orig)
+                    )
+                self.post("/admin", op="moby_key", remove=1)
 
-            def download(cmd, **kwargs):
-                self.assertEqual(cmd[3], sha)
-                Path(cmd[4]).write_bytes(raw)
+    def test_host_and_bash(self):
+        import feeds
 
-            with patch.object(variants.subprocess, "run", side_effect=download):
-                variants.run_job(folder, job, db)
-            db.close()
-            match = json.loads((folder / "result").read_text())["results"][0]
-            self.assertEqual(match[3], "128x160")
-            with self.assertRaises(ValueError):
-                variants.verify(raw[:-1], job, match[:5])
-            self.assertIn("Опубликовать", self.client.get("/admin").text)
+        for base, mode in [
+            ("https://gprs-club.ru", "text/html"),
+            ("http://wap.gprs-club.ru", "application/xhtml+xml"),
+        ]:
+            self.assertEqual(self.client.get("/", base_url=base).mimetype, mode)
             self.assertEqual(
-                self.post("/admin", op="accept", id=11, sha=sha).status_code, 303
+                self.client.get("/?v=w", base_url=base).mimetype, "text/vnd.wap.wml"
             )
+        data = feeds.parse(
+            "bash",
+            "<rss><channel><item><title>Цитата</title><link>https://башорг.рф/quote/1</link><description><![CDATA[А&lt;br&gt;Б]]></description></item></channel></rss>".encode(),
+        )
+        self.assertEqual(
+            data, [("Цитата", "А Б", "https://xn--80abh7bk0c.xn--p1ai/quote/1")]
+        )
+
+    def test_midi_genres(self):
+        self.admin()
+        raw = Path("seed/bell.mid").read_bytes()
+        z = io.BytesIO()
+        with zipfile.ZipFile(z, "w") as archive:
+            archive.writestr(
+                "Music/Рок/Север.MIDI", raw.replace(b"\xc0\x0a", b"\xc0\x33")
+            )
+            archive.writestr("Jazz/Blue.mid", raw.replace(b"\xc0\x0a", b"\xc0\x34"))
+            archive.writestr("Jazz/broken.mid", b"bad")
+        with connect() as db:
+            prev = db.execute("select layout from categories where id=4").fetchone()[0]
+        try:
+            self.post(
+                "/admin",
+                op="upload",
+                kind=4,
+                id=4,
+                layout="genres",
+                files=(io.BytesIO(z.getvalue()), "midi.zip"),
+            )
+            for mode in "wxh":
+                doc = self.client.get("/files?c=4&v=" + mode)
+                self.assertIn("Jazz [1]", doc.text)
+                self.assertIn("Рок [1]", doc.text)
+                self.assertIn(
+                    "Север", self.client.get(f"/files?c=4&v={mode}&genre=Рок").text
+                )
+        finally:
             with connect() as db:
-                row = db.execute(
-                    "select id,size,title from files where hash=?", (sha,)
-                ).fetchone()
-            self.assertEqual(tuple(row)[1:], ("128x160", "Угадай число"))
-            self.post("/admin", op="dismiss", id=11)
-            self.assertFalse(list(folder.glob("*.jar")))
-            self.post("/admin", op="unpublish", id=row[0])
+                db.execute("update categories set layout=? where id=4", (prev,))
+                ids = [
+                    r[0]
+                    for r in db.execute(
+                        "select id from files where cat=4 and title in ('Север','Blue')"
+                    )
+                ]
+            self.post("/admin", op="batch", command="unpublish", selected=ids)
 
     def test_wap_switch_from_html_only_pages(self):
         from html import unescape
@@ -705,15 +833,10 @@ class Portal(unittest.TestCase):
 
     def test_import_metadata_screenshot_and_cleanup(self):
         import hashlib
-        import json
-        import sqlite3
-        import zlib
-
-        import variants
 
         self.admin()
         for flow, yes, no in [
-            (1, "autofind", "profile"),
+            (1, "genre", "profile"),
             (8, "profile", "autofind"),
             (9, "books", "autofind"),
         ]:
@@ -728,49 +851,19 @@ class Portal(unittest.TestCase):
         with zipfile.ZipFile(data, "a") as jar:
             jar.writestr("build.txt", "cms")
         raw = data.getvalue()
-        crc = f"{zlib.crc32(raw):08X}"
         digest = hashlib.sha256(raw).hexdigest()
-        index = {
-            crc: {
-                "MIDlet-Name": "Guess",
-                "MIDlet-Version": "1.0.0",
-                "MIDlet-Vendor": "GPRS club",
-                "MIDlet-Description": "Из индекса",
-                "MIDlet-Genre": "Логика",
-                "paths": ["Guess.jar"],
-            }
-        }
         r = self.post(
             "/admin",
-            op="rejar",
-            index=(io.BytesIO(json.dumps(index).encode()), "games.json"),
+            op="upload",
+            kind=2,
+            id=2,
+            files=(io.BytesIO(raw), "Guess_128x160.jar"),
         )
-        self.assertEqual(r.status_code, 303)
-        with (
-            tempfile.TemporaryDirectory() as folder,
-            patch.object(variants, "CACHE", Path(folder)),
-        ):
-            with sqlite3.connect(Path(folder) / "archive.db") as db:
-                db.execute("create table builds(sha256,filename,titleKey,vendorKey)")
-                db.execute(
-                    "insert into builds values(?, 'Guess_128x160.jar','guess','gprsclub')",
-                    (digest,),
-                )
-            db.close()
-            r = self.post(
-                "/admin",
-                op="upload",
-                kind=2,
-                id=2,
-                files=(io.BytesIO(raw), "Guess.jar"),
-            )
-            self.assertIn("MGO", r.text)
+        self.assertIn("Добавлено", r.text)
         with connect() as db:
             f = db.execute("select * from files where hash=?", (digest,)).fetchone()
         i = f["id"]
-        self.assertEqual(
-            (f["genre"], f["body"], f["size"]), ("Логика", "Из индекса", "128x160")
-        )
+        self.assertEqual((f["genre"], f["body"], f["size"]), ("Прочее", "", "128x160"))
         r = self.post(
             "/admin",
             op="edit",
@@ -809,7 +902,6 @@ class Portal(unittest.TestCase):
                 ),
                 (1, "Guess"),
             )
-            db.execute("delete from rejar where crc=?", (crc,))
         self.post("/admin", op="unpublish", id=i)
 
     def test_hundred_jars(self):
@@ -839,35 +931,24 @@ class Portal(unittest.TestCase):
                 )
             ]
         self.assertEqual(len(ids), 100)
-        import variants
+        import moby
 
         with (
             tempfile.TemporaryDirectory() as tmp,
-            patch.object(variants, "SPOOL", Path(tmp)),
-            patch.object(variants, "CACHE", Path(tmp)),
+            patch.object(moby, "ROOT", Path(tmp)),
         ):
-            self.assertEqual(self.post("/admin", op="start_index").status_code, 303)
-            self.assertTrue((Path(tmp) / "prepare").exists())
             query = "/admin?jc=1&jg=Тест"
-            panel = self.client.get(query).text
-            self.assertEqual(panel.count('name="jars"'), 50)
-            self.assertEqual(
-                re.findall('name="target" type="checkbox" value="([^"]+)"', panel),
-                list(variants.TARGETS),
-            )
-            self.assertEqual(
-                self.post(query, op="lookup", all_jars=1, target="360x640").status_code,
-                400,
-            )
-            r = self.post(query, op="lookup", all_jars=1, target=list(variants.TARGETS))
-            self.assertIn("added=100", r.location)
-            self.assertEqual(len(list(Path(tmp).glob("*/request"))), 100)
+            self.assertEqual(self.client.get(query).text.count('name="jars"'), 50)
+            self.post("/admin", op="moby_key", key="test")
+            for n in [100, 0]:
+                r = self.post(query, op="lookup", all_jars=1, fields=["facts"])
+                self.assertIn(f"added={n}", r.location)
             with connect() as db:
-                state = variants.state(db)
-                self.assertEqual(state["pending"], 100)
-                self.assertEqual(len(state["rows"]), 20)
-            r = self.post(query, op="lookup", all_jars=1, target=list(variants.TARGETS))
-            self.assertIn("added=0", r.location)
+                moby.attach(db)
+                self.assertEqual(moby.summary(db, 0)["counts"], {"waiting": 100})
+                self.post("/admin", op="moby_cancel")
+                self.assertEqual(moby.summary(db, 0)["counts"], {})
+            self.post("/admin", op="moby_key", remove=1)
         self.post("/admin", op="sorting", sort_1="new")
         listing = app.test_client().get("/files?c=1&genre=Тест").text
         self.assertIn("Игра 99", listing)
@@ -1604,6 +1685,7 @@ class Portal(unittest.TestCase):
             ).fetchone()[0]
         i = ids[0]
         self.assertEqual(len(ids), 2)
+        self.assertIn("Игр · 2 / JAR · 3", guest.get("/files?c=1&v=x").text)
         for v in "hx":
             self.assertIn("Аркады [1]", guest.get("/files?c=1&v=" + v).text)
             self.assertIn("Цифры [2]", guest.get("/files?c=1&genre=Аркады&v=" + v).text)

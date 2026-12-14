@@ -226,7 +226,17 @@ def members(stream):
                         yield m.filename.replace("\\", "/"), entry.read(8 * MIB + 1)
 
 
-def import_files(db, files, category, profile, kind=0, genre="", restricted=0, game=""):
+def import_files(
+    db,
+    files,
+    category,
+    profile,
+    kind=0,
+    genre="",
+    restricted=0,
+    game="",
+    from_folders=False,
+):
     if kind not in range(9):
         raise BadRequest()
 
@@ -306,6 +316,7 @@ def import_files(db, files, category, profile, kind=0, genre="", restricted=0, g
                     (
                         restricted,
                         genre
+                        or (folder.name[:40] if from_folders else "")
                         or (
                             folder.parent.name[:40]
                             if grouped
