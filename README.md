@@ -5,12 +5,12 @@
   <p><a href="docs/vds.md">VDS с Nginx</a> · <a href="docs/deploy.md">Автономный VPS</a> · <a href="docs/phones.md">Настройка телефонов</a> · <a href="docs/import.md">Загрузка контента</a></p>
 </div>
 
-| Siemens ME45 · WML | Sony Ericsson K790 · XHTML-MP | HTML по кнопке |
+| Siemens ME45 · WML | Sony Ericsson K790 · XHTML-MP | HTML |
 | :---: | :---: | :---: |
 | <img src="docs/gprs-club/me45.png" width="240" alt="Монохромное меню с иконками"><br><br><img src="docs/gprs-club/me45-picture.png" width="240" alt="Генератор логотипов оператора"> | <img src="docs/gprs-club/k790-home.png" width="240" alt="Главная WAP 2.0 в вишнёвой теме"> | <img src="docs/gprs-club/modern.png" width="240" alt="Каталог загрузок в HTML"> |
 | `/?v=w` | `/?v=x` | `/?v=h` |
 
-По умолчанию открывается WAP 2.0. Для старых браузеров с поддержкой только WML движок выбирает WAP 1.x. Переключатель версий находится внизу страницы.
+[Основной сайт](https://gprs-club.ru/) открывается в HTML, [мобильный](http://wap.gprs-club.ru/) — в WAP 2.0. Для Kannel используйте [WML](http://wap.gprs-club.ru/?v=w). Переключатель версий находится внизу страницы.
 
 WML показан по реальной разметке и WBMP в области 96×54. XHTML-MP снят в браузере при ширине 240 пикселей. [Ещё экраны и проверка на телефонах](docs/phones.md)
 
@@ -22,6 +22,10 @@ WML показан по реальной разметке и WBMP в облас�
 - **Мастерская** — [400 логотипов оператора](docs/import.md#логотипы-оператора), счётчик SMS, транслит, QR-коды и заметки между устройствами.
 
 [Энциклопедия телефонов](docs/gprs-club/k790-phones.png) · [Список приложений](docs/gprs-club/k790-list.png) · [Карточка игры](docs/gprs-club/k790-card.png) · [Логотипы](docs/gprs-club/k790-logos.png) · [Тёмная тема](docs/gprs-club/night.png) · [Ночной режим K790](docs/gprs-club/k790-night.png)
+
+| Жанры | Карточка и сборки | Картинки |
+| :---: | :---: | :---: |
+| ![Каталог игр](docs/gprs-club/games-home.png) | ![Игра](docs/gprs-club/k790-card.png) | ![Превью и форматы](docs/gprs-club/pictures.png) |
 
 ## Управление контентом
 
@@ -35,9 +39,9 @@ WML показан по реальной разметке и WBMP в облас�
 | :---: | :---: |
 | ![Дерево каталогов и пакетные операции](docs/gprs-club/cms.png) | ![Кадрирование для ME45 и K790](docs/gprs-club/wall.png) |
 
-[Поиск версий по жанру](docs/gprs-club/java-manager.png) · [Подкатегории и сортировка](docs/gprs-club/sorting.png)
+[Карточки MobyGames](docs/gprs-club/java-manager.png) · [Импорт MIDI](docs/gprs-club/midi-upload.png) · [Ленты](docs/gprs-club/channels.png) · [Подкатегории и сортировка](docs/gprs-club/sorting.png)
 
-[Обои, мелодии и поиск Java-сборок](docs/studios.md) · [Импорт подборок](docs/import.md#управление-сайтом) · [Архивы Java-игр](docs/import.md#java-игры)
+[Обои, мелодии и карточки игр](docs/studios.md) · [Импорт подборок](docs/import.md#управление-сайтом) · [Архивы Java-игр](docs/import.md#java-игры)
 
 ## Библиотека
 

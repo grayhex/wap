@@ -10,10 +10,14 @@
 {% if software %}
 <div class="software">
 {% if graphics and not photos %}<p class="picture"><img src="{{asset('/preview/'~software.id) if software.preview else ('/static/game48.png' if software.cat==1 else '/static/app48.png')}}" width="48" height="48" alt=""/></p>{% endif %}
-{% if vendor %}<p>{% if graphics %}<img src="/static/i11.png" alt=""/> {% endif %}Разработчик — {{vendor|xmltext}}</p>{% endif %}
-{% if software.genre and software.genre!='Прочее' %}<p>{{software.genre|xmltext}}</p>{% endif %}
-{% if description %}<p>{{description|xmltext}}</p>{% endif %}
-<p class="sub">Загрузить · версии</p>
+<p class="sub">{% if graphics %}<img src="/static/categories/info.png" alt=""/> {% endif %}{{'О приложении' if software.cat==2 else 'Об игре'}}</p>
+{% if vendor or facts.developer %}<p class="gc-meta">{% if graphics %}<img src="/static/i11.png" alt=""/> {% endif %}Разработчик — {{(facts.developer or vendor)|xmltext}}</p>{% endif %}
+{% if software.genre and software.genre!='Прочее' %}<p class="gc-meta">{% if graphics %}<img src="/static/categories/{{topic_icon(software.genre)}}.png" alt=""/> {% endif %}{{"Категория" if software.cat==2 else "Жанр"}} · {{software.genre|xmltext}}</p>{% endif %}
+{% if facts.date %}<p class="gc-meta">Выход на J2ME · {{facts.date|xmltext}}</p>{% endif %}
+{% if moby_id %}<p class="gc-meta"><a href="https://www.mobygames.com/game/{{moby_id}}/">MobyGames #{{moby_id}}</a>{% if facts.score %} · ★ {{facts.score|xmltext}}/10{% endif %}</p>{% endif %}
+<p class="gc-meta">Скачиваний · {{downloaded}} / Версий · {{version_count}}</p>
+{% if description %}<p class="gc-desc"><b>Описание</b><br/>{{description|xmltext}}</p>{% endif %}
+<p class="sub gc-download">{% if graphics %}<img src="/static/categories/download.png" alt=""/> {% endif %}Загрузить · версии</p>
 {% for b in builds %}<div class="build">
 {% if b.variant %}<b>{{b.variant|xmltext}}</b><br/>{% endif %}
 {% if b.screen %}<span class="badge screen">{{b.screen|xmltext}}</span> {% endif %}

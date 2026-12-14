@@ -35,6 +35,7 @@ SOURCES = {
     "weather": ("Погода", "Open-Meteo", "https://open-meteo.com/"),
     "news": ("Новости", "iXBT", "https://www.ixbt.com/export/news/rss.xml"),
     "stars": ("Гороскоп", "Ignio", "https://ignio.com/r/export/utf/xml/daily/com.xml"),
+    "bash": ("Башорг · цитаты 18+", "башорг.рф", "https://xn--80abh7bk0c.xn--p1ai/rss"),
     "jokes": ("Анекдоты 18+", "Anekdot.ru", "https://www.anekdot.ru/rss/export_j.xml"),
 }
 CITIES = {
@@ -84,7 +85,7 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
-RSS = ("news", "jokes")
+RSS = ("news", "jokes", "bash")
 CONFIG = Path(os.getenv("RSS_CONFIG", Path(os.getenv("DATA", "data")) / "rss.json"))
 
 
@@ -116,6 +117,12 @@ def export(db):
     with tempfile.NamedTemporaryFile(dir=CONFIG.parent, delete=False, mode="w") as f:
         json.dump(settings(db), f)
     Path(f.name).replace(CONFIG)
+    key = db.execute("select value from settings where key='moby_key'").fetchone()
+    with tempfile.NamedTemporaryFile(
+        dir=CONFIG.parent, delete=False, mode="w"
+    ) as secret:
+        secret.write(key[0] if key else "")
+    Path(secret.name).replace(CONFIG.with_name("moby.key"))
 
 
 def validate_url(url):
@@ -191,6 +198,10 @@ def parse(kind, raw, url=None):
     for item in root.findall("channel/item"):
         title = plain(item.findtext("title"))
         link = item.findtext("link", "").strip()
+        if kind == "bash":
+            link = link.replace(
+                "https://башорг.рф/", "https://xn--80abh7bk0c.xn--p1ai/", 1
+            )
         if (
             not title
             or not link.startswith(
@@ -200,6 +211,9 @@ def parse(kind, raw, url=None):
         ):
             continue
         description = plain(item.findtext("description"))
+        if kind == "bash" and description:
+            items.append((title[:70], plain(description)[:1400], link))
+            continue
         if kind == "news":
             description = plain(item.findtext("{*}encoded")) or description
             media = item.find("enclosure")
@@ -334,6 +348,14 @@ if __name__ == "__main__":
     import sys
 
     CACHE.mkdir(parents=True, exist_ok=True)
+    if "--once" not in sys.argv:
+        import threading
+
+        import moby
+
+        threading.Thread(
+            target=moby.worker, args=(CONFIG.with_name("moby.key"),), daemon=True
+        ).start()
     schedule = {}
     while True:
         (CACHE / ".heartbeat").touch()

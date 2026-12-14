@@ -699,3 +699,10 @@ html.gray {
 .software .jar-download {margin-top:5px;border:0;border-top:1px solid var(--line);padding:10px 0 4px}
 .software .jar-download img,.software p:not(.picture) img {display:inline;margin:0 3px 0 0}
 .thumb.jar-icon, .admin .file-row img.jar-icon { width:32px; height:32px; object-fit:contain; flex:none; }
+.gc-row{padding:6px 8px;overflow:hidden;clear:both;border-bottom:1px dotted var(--rule);line-height:1.4;overflow-wrap:anywhere}
+.gc-row span{font-size:.88em;opacity:.85}
+.gc-row img,.gc-meta img,.gc-download img{vertical-align:middle}
+.gc-preview{float:left;margin:1px 9px 1px 0}
+.gc-meta{background:var(--panel);border-bottom:1px dotted var(--rule)}
+.software .gc-desc{padding:7px;line-height:1.45}
+.software .gc-download{background:#256c42;color:white}

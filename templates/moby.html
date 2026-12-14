@@ -1,0 +1,41 @@
+<section id="java">
+<h2>Java-игры · MobyGames</h2>
+<div class="moby-head"><strong>{{jar_count}} игр · {{jar_files}} JAR</strong><a href="#theme-panel">{{'Ключ подключён' if has_key else 'Добавить API-ключ'}}</a></div>
+{% if request.args.added %}<p role="status">Новых запросов · {{request.args.get('added',0,int)}}. Задания в работе и готовые карточки пропущены.</p>{% endif %}
+{% if request.args.imported %}<p role="status">Обновлено карточек · {{request.args.get('imported',0,int)}}</p>{% endif %}
+<form action="/admin#java" class="java-filter">
+<select id="jar-category" name="jc" aria-label="Раздел Java"><option value="0">Все игровые разделы</option>{% for c in cats if c.layout=='games' %}<option value="{{c.id}}" {{'selected' if jc==c.id}}>{{c.name}}</option>{% endfor %}</select>
+<select name="jg" aria-label="Жанр"><option value="">Все жанры</option>{% for b in jar_groups %}<option value="{{b.genre}}" {{'selected' if jg==b.genre}}>{{b.genre}}</option>{% endfor %}</select>
+<input type="search" name="jq" value="{{jq}}" placeholder="Игра или разработчик"><button>Найти</button></form>
+<form method="post" id="java-selection">{{csrf()}}
+<p><label><input id="jar-page" type="checkbox"> Страница</label><label><input type="checkbox" name="all_jars"> Все по фильтру ({{jar_count}})</label><small id="jar-count"></small></p>
+<div class="builds">{% for f in jars %}<label><input type="checkbox" name="jars" value="{{f.id}}">{{thumb(f)}}<span><strong>{{f.title}}</strong><br><small>{{f.genre}} · {{f.info.split(' · ')[1]}} · {{f.builds}} JAR</small></span></label>{% else %}<p>По этому фильтру нет игр.</p>{% endfor %}</div>
+{% if jp %}<a href="{{u('/admin',jc=jc,jg=jg,jq=jq,jp=[0,jp-50]|max)}}#java">← Назад</a>{% endif %}
+{% if jp+50<jar_count %}<a href="{{u('/admin',jc=jc,jg=jg,jq=jq,jp=jp+50)}}#java">Дальше →</a>{% endif %}
+<fieldset><legend>Что взять из MobyGames</legend>
+{% for key,label in moby_fields.items() %}<label><input name="fields" type="checkbox" value="{{key}}" checked> {{label}}</label>{% endfor %}</fieldset>
+<label><input type="checkbox" name="overwrite"> Заменять заполненные поля и снимки при публикации</label>
+<label>Уточнение для одной игры<input name="query" maxlength="100" placeholder="Darkest Fear или #32953"></label>
+<button name="op" value="lookup">Запросить данные J2ME</button>
+<small>Сначала проверка ниже. Без отметки замены сохраняются свои описания и скриншоты.</small>
+</form>
+<h3>Проверка карточек</h3>
+<div class="moby-head"><span>В работе · {{review.counts.get('waiting',0)}} &nbsp; Готово · {{review.counts.get('ready',0)}} &nbsp; Без совпадений · {{review.counts.get('empty',0)}} &nbsp; Ошибок · {{review.counts.get('error',0)}}</span><button id="refresh-java" type="button" class="sub">Обновить</button></div>
+<div class="controls">
+{% if review.counts.waiting %}<form method="post" id="cancel-waiting">{{action('moby_cancel')}}<button class="sub">Отменить оставшиеся запросы</button></form>{% endif %}
+{% if review.counts.ready %}<form method="post" id="apply-ready">{{action('moby_publish')}}<button>Применить все готовые ({{review.counts.ready}})</button></form>{% endif %}
+{% if review.counts.empty or review.counts.error %}<form method="post">{{action('moby_clear')}}<button class="sub">Убрать все пустые и ошибки</button></form>{% endif %}</div>
+{% for r in review.rows %}<article class="review"><b>{{r.title}}</b> · №{{r.file}}
+{% if r.state=='ready' %}<p><a href="https://www.mobygames.com/game/{{r.data.id}}/" rel="noreferrer">{{r.data.title}} · #{{r.data.id}}</a> {{'· с заменой' if r.replace_old else '· только пропуски'}}</p>
+{% if r.data.facts %}<p>{{r.data.facts.values()|join(' · ')}}</p>{% endif %}
+{% if r.data.genre %}<p>{{r.data.genre}}</p>{% endif %}{% if r.data.body %}<details><summary>Описание</summary>{{r.data.body}}</details>{% endif %}
+{% for n in range(r.data.images or 0) %}<img loading="lazy" width="72" src="/admin?preview={{r.file}}&amp;shot={{n}}" alt="Кадр {{n+1}}">{% endfor %}
+<form method="post">{{action('moby_publish',r.file)}}<button>Применить</button></form>
+{% else %}<p>{{r.data.message or 'Нет однозначного совпадения J2ME'}}</p>
+<form method="post" action="/admin?jc=0#java">{{action('lookup')}}{% if r.replace_old %}<input type="hidden" name="overwrite" value="1">{% endif %}<input type="hidden" name="jars" value="{{r.file}}">{% for field in r.selected %}<input type="hidden" name="fields" value="{{field}}">{% endfor %}<input name="query" aria-label="Название или #ID" maxlength="100" required value="{{r.query}}"><button>Повторить поиск</button></form>
+{% for id,title in r.data.choices %}<form method="post" action="/admin?jc=0#java">{{action('lookup')}}{% if r.replace_old %}<input type="hidden" name="overwrite" value="1">{% endif %}<input type="hidden" name="jars" value="{{r.file}}"><input type="hidden" name="query" value="#{{id}}">{% for field in r.selected %}<input type="hidden" name="fields" value="{{field}}">{% endfor %}<button>Проверить {{title}} · #{{id}}</button></form>{% endfor %}
+{% endif %}
+<form method="post">{{action('moby_clear',r.file)}}<button class="sub">Пропустить</button></form></article>{% endfor %}
+{% if rp %}<a href="{{u('/admin',rp=[0,rp-20]|max)}}#java">← Назад</a>{% endif %}
+{% if rp+20<review.done %}<a href="{{u('/admin',rp=rp+20)}}#java">Следующие результаты →</a>{% endif %}
+</section>

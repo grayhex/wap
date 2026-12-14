@@ -1,0 +1,15 @@
+<details id="channels"><summary>Ленты · {{channels|length}}</summary>
+{% for kind,name,doc,hidden in channels %}<article class="channel">
+<section class="channel-title"><img src="/static/i{{{'weather':22,'news':20,'stars':23,'jokes':24,'bash':25}[kind]}}.png" alt="">
+<span><strong>{{name}}</strong> · {{doc['items']|length}}<br><small>{{'Скрыта' if hidden else 'На сайте'}} · {{doc.updated or 'Нет записей'}}{{' · сбой обновления' if doc.failed}}</small></span>
+<form method="post">{{action('toggle')}}<input type="hidden" name="kind" value="{{kind}}"><button class="sub">{{'Показать' if hidden else 'Скрыть'}}</button></form></section>
+{% if kind in rss %}{% set cfg=rss[kind] %}
+<details><summary>Настройки RSS · {{cfg.source}}</summary>
+<form method="post" class="rss-form">{{action('rss')}}<input name="kind" type="hidden" value="{{kind}}">
+<label>Заголовок<input name="name" required maxlength="32" value="{{cfg.name}}"></label>
+<label>RSS 2.0 · HTTPS<input name="url" type="url" maxlength="400" value="{{cfg.url}}" required></label>
+<label>Количество записей<input name="limit" type="number" min="1" max="15" value="{{cfg.limit}}" required></label>
+<label>Интервал в минутах<input name="minutes" type="number" min="15" max="1440" value="{{cfg.minutes}}" required></label>
+<button>Сохранить RSS</button></form><form method="post">{{action('reset_rss')}}<input type="hidden" name="kind" value="{{kind}}"><button class="sub">Вернуть исходную ленту</button></form></details>
+{% elif kind=='weather' %}<form method="post">{{action('city')}}<select name="city">{% for name in cities %}<option {{'selected' if city and city[0]==name}}>{{name}}</option>{% endfor %}</select><button>Сохранить город</button></form>{% endif %}</article>{% endfor %}
+</details>

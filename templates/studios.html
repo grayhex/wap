@@ -34,41 +34,4 @@
 <button name="action" value="tracks">Прочитать дорожки MIDI</button>
 <small>Из MIDI доступны все форматы. Для аудиозаписей доступны MMF до 15 секунд, AMR и MP3 до 30 секунд.</small>
 {% endcall %}</section>
-<section id="java"><h2>Java · поиск версий</h2>
-{% set pending=archive.pending %}
-<div class="java-state">
-{% if not index_ready %}
-{% if preparing or pending %}<strong>{{archive.status}}</strong>
-{% else %}<form method="post">{{action('start_index')}}<button>Подготовить каталог MGO</button> Один раз перед поиском.</form>{% endif %}
-{% else %}<strong>Каталог MGO готов</strong>{% endif %}
-{% if not archive.online %}<small>Обработчик не на связи. Для поиска запустите профиль archive на сервере.</small>{% elif index_ready and 'Ошибка' in archive.status %}<strong>{{archive.status}}</strong>{% endif %}
-<span>{{'В работе' if archive.online else 'Ожидают запуска'}} · {{pending}} &nbsp; Завершено · {{archive.total-pending}}</span>
-<button id="refresh-java" type="button" class="sub">Обновить</button></div>
-{% if request.args.processed %}<p role="status">Игр в выборке · {{request.args.get('processed',0,int)}}. Добавлено в поиск · {{request.args.get('added',0,int)}}. Уже найденные экраны и активные задания пропускаются.</p>{% endif %}
-<h3>Выбор игр</h3>
-<form action="/admin#java" class="java-filter">
-<select id="jar-category" name="jc" aria-label="Раздел Java"><option value="0">Все разделы</option>{% for c in cats if c.layout=='games' or c.id==2 or c.id in tree|selectattr('ext','equalto','jar')|map(attribute='cat') %}<option value="{{c.id}}" {{'selected' if jc==c.id}}>{{c.name}}</option>{% endfor %}</select>
-<select name="jg" aria-label="Жанр"><option value="">Все жанры</option>{% for b in jar_groups %}<option value="{{b.genre}}" {{'selected' if jg==b.genre}}>{{b.genre}} ({{b.n}})</option>{% endfor %}</select>
-<input type="search" name="jq" value="{{jq}}" placeholder="Название, издатель, версия"><button>Найти</button></form>
-<form method="post" id="java-selection">{{csrf()}}
-<p><label><input id="jar-page" type="checkbox"> Вся страница</label> <label><input type="checkbox" name="all_jars"> Все по фильтру ({{jar_count}})</label> <small id="jar-count"></small></p>
-<div class="builds">{% for f in jars %}<label><input type="checkbox" name="jars" value="{{f.id}}">{{thumb(f)}}<span><strong>{{f.title}}</strong> · {{f.genre}} · {{f.size or 'экран неизвестен'}}<br><small>{{f.info}} · {{f.variant}}</small></span></label>{% else %}Нет JAR по этому фильтру.{% endfor %}</div>
-{% if jp %}<a href="{{u('/admin',jc=jc,jg=jg,jq=jq,jp=[0,jp-50]|max)}}#java">← Назад</a>{% endif %}
-{% if jp+50<jar_count %}<a href="{{u('/admin',jc=jc,jg=jg,jq=jq,jp=jp+50)}}#java">Дальше →</a>{% endif %}
-<fieldset><legend>Недостающие версии</legend>{% for size in targets %}<label><input name="target" type="checkbox" value="{{size}}" checked>{{size}}</label>{% endfor %}</fieldset>
-<button name="op" value="lookup">Найти версии</button>
-<small>Одна проверка на игру. Найденные JAR появятся ниже для просмотра перед публикацией.</small>
-<details><summary>Данные карточек</summary>
-<button name="op" value="enrich">Заполнить пропуски в выбранных карточках</button> Не более одной страницы.</details>
-</form>
-<details><summary>Дополнительный индекс reJARchiver · {{rejar_count}}</summary>
-<form method="post" enctype="multipart/form-data">{{action('rejar')}}<label>JSON из index.py, до 8 МиБ<input type="file" name="index" accept=".json" required></label><button>Добавить индекс</button></form></details>
-<h3>Результаты поиска</h3>
-{% if rp %}<a href="{{u('/admin',jc=jc,jg=jg,jq=jq,jp=jp,rp=[0,rp-20]|max)}}#java">← Назад</a>{% endif %}
-{% if rp+20<archive.total %}<a href="{{u('/admin',jc=jc,jg=jg,jq=jq,jp=jp,rp=rp+20)}}#java">Следующие результаты →</a>{% endif %}
-{% if not archive.rows %}<p>Нет результатов.</p>{% endif %}
-{% for row in archive.rows %}<article><strong>{{row.job.title}}</strong> · №{{row.job.id}}
-{% if row.pending %} · Ожидает проверки · {{row.job.targets|join(", ")}}{% else %} · Проверок {{row.attempts}}{% if row.failures %} · Ошибок загрузки {{row.failures}}{% endif %}
-{% for sha,name,bytes,screen,version,evidence,exists in row.results %}
-<form method="post">{{action('accept',row.job.id)}}<input type="hidden" name="sha" value="{{sha}}"><b>{{screen}} · {{version}} · {{bytes//1024}} КБ</b> · {{evidence}}<br><small>{{name}}</small>{% if exists %}Уже в каталоге{% else %}<button>Опубликовать</button>{% endif %}</form>
-{% else %}<p>Подходящих проверенных файлов нет.</p>{% endfor %}<form method="post">{{action('dismiss',row.job.id)}}<button class="sub">Убрать результат и временные файлы</button></form>{% endif %}</article>{% endfor %}</section>
+{% include 'moby.html' %}
