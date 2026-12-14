@@ -92,13 +92,13 @@
 <button>Применить</button></form>
 {% for f in library %}<article class="file-row">
 <label><input type="checkbox" name="selected" value="{{f.id}}" form="batch"> №{{f.id}}</label>
-{{thumb(f)}}<div><a href="{{u('/f/'~f.id)}}">{{f.title}}</a> · {{f.ext|upper}} {{f.size}} · {{(f.bytes/1024)|round(1)}} КБ<br><small>{{cats|selectattr('id','eq',f.cat)|map(attribute='name')|first}} · ↓{{f.downloads}} {{'· Только участникам' if f.restricted}} {{f.genre}} · {{f.variant}}</small>{% if f.ext in ['mp3','mid','amr','mmf','wav'] %}<br><button type="button" data-listen="{{f.id}}">▶ Слушать · 30 с</button>{% endif %}</div>
+{{thumb(f)}}<div><a href="{{u('/f/'~f.id)}}">{{f.title}}</a> · {{f.ext|upper}} {{'≈' if f.screen_source}}{{f.size}} · {{(f.bytes/1024)|round(1)}} КБ<br><small>{{cats|selectattr('id','eq',f.cat)|map(attribute='name')|first}} · ↓{{f.downloads}} {{'· Только участникам' if f.restricted}} {{f.genre}} · {{f.variant}}</small>{% if f.ext in ['mp3','mid','amr','mmf','wav'] %}<br><button type="button" data-listen="{{f.id}}">▶ Слушать · 30 с</button>{% endif %}</div>
 {% if f.ext in ['png','jpg','jpeg','gif','mp3','mid','amr','mmf','wav'] %}<a class="adapt" data-id="{{f.id}}" data-name="{{f.title}}" href="#{{'wall' if f.ext in ['png','jpg','jpeg','gif'] else 'tone'}}">Адаптировать</a>{% endif %}
 <details><summary>Изменить</summary><form method="post" enctype="multipart/form-data" class="stack">{{action('edit',f.id)}}
 <label>Название<input name="title" maxlength="70" required value="{{f.title}}"></label>
 <label>Описание<textarea name="body" maxlength="3000">{{f.body}}</textarea></label><label>Перенести в раздел{{select('cat',f.cat)}}</label>{{access(f)}}
 <label>Жанр или подкатегория<input name="genre" list="genres{{f.cat}}" maxlength="40" value="{{f.genre}}"></label>{% if f.ext=='jar' %}
-<label>Экран<input name="size" value="{{f.size}}" placeholder="240x320"></label><label>Версия или модель<input name="variant" maxlength="60" value="{{f.variant}}"></label>
+<label>Экран<input name="size" value="{{f.size}}" placeholder="240x320"></label>{% if f.screen_source %}<label><input type="checkbox" name="confirm_screen"> Подтвердить экран ({{'JARchive · SHA-256' if f.screen_source=='hash' else 'по файлу'}})</label>{% endif %}<label>Версия или модель<input name="variant" maxlength="60" value="{{f.variant}}"></label>
 <div class="attached">{% for pic in attached if pic.file==f.id %}<a href="/image/{{pic.id}}" target="_blank"><img loading="lazy" src="/image/{{pic.id}}" alt="Скриншот"></a>{% endfor %}</div>{{pictures(true)}}{% endif %}<button>Сохранить</button></form>
 {{quick('unpublish',f.id,'Удалить с диска')}}</details></article>{% endfor %}{% endif %}</details>
 {% include 'admin-rooms.html' %}<details id="members"><summary>Пользователи · {{stats.users}}</summary>{% for m in members %}<div>{{m.name}} · №{{m.id}}{% if m.photo %}<img src="/avatar/{{m.id}}/small.jpg" alt="Фото">{{quick('remove_avatar',m.id,'Удалить фото')}}{% endif %}{{quick('block',m.id,'Разблокировать' if m.blocked else 'Заблокировать')}}</div>{% else %}Нет участников{% endfor %}</details>

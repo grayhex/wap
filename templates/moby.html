@@ -1,15 +1,15 @@
 <section id="java">
 <h2>Java-игры · MobyGames</h2>
 <div class="moby-head"><strong>{{jar_count}} игр · {{jar_files}} JAR</strong><a href="#theme-panel">{{'Ключ подключён' if has_key else 'Добавить API-ключ'}}</a></div>
-{% if request.args.added %}<p role="status">Новых запросов · {{request.args.get('added',0,int)}}. Задания в работе и готовые карточки пропущены.</p>{% endif %}
-{% if request.args.imported %}<p role="status">Обновлено карточек · {{request.args.get('imported',0,int)}}</p>{% endif %}
+{% if request.args.added %}<p role="status">Новых запросов · {{request.args.added|int}}. Задания в работе и готовые карточки пропущены.</p>{% endif %}
+{% if request.args.imported %}<p role="status">Обновлено карточек · {{request.args.imported|int}}</p>{% endif %}
 <form action="/admin#java" class="java-filter">
 <select id="jar-category" name="jc" aria-label="Раздел Java"><option value="0">Все игровые разделы</option>{% for c in cats if c.layout=='games' %}<option value="{{c.id}}" {{'selected' if jc==c.id}}>{{c.name}}</option>{% endfor %}</select>
 <select name="jg" aria-label="Жанр"><option value="">Все жанры</option>{% for b in jar_groups %}<option value="{{b.genre}}" {{'selected' if jg==b.genre}}>{{b.genre}}</option>{% endfor %}</select>
 <input type="search" name="jq" value="{{jq}}" placeholder="Игра или разработчик"><button>Найти</button></form>
 <form method="post" id="java-selection">{{csrf()}}
 <p><label><input id="jar-page" type="checkbox"> Страница</label><label><input type="checkbox" name="all_jars"> Все по фильтру ({{jar_count}})</label><small id="jar-count"></small></p>
-<div class="builds">{% for f in jars %}<label><input type="checkbox" name="jars" value="{{f.id}}">{{thumb(f)}}<span><strong>{{f.title}}</strong><br><small>{{f.genre}} · {{f.info.split(' · ')[1]}} · {{f.builds}} JAR</small></span></label>{% else %}<p>По этому фильтру нет игр.</p>{% endfor %}</div>
+<div class="builds">{% for f in jars %}<label><input type="checkbox" name="jars" value="{{f.id}}">{{thumb(f)}}<span><strong>{{f.title}}</strong><br><small>{{f.genre}} · {{f.info.split(' · ')[1]}} · {{f.builds}} JAR · {{(f.screens or 'Экран неизвестен')|replace('x','×')|replace(',', ' · ')}}</small></span></label>{% else %}<p>По этому фильтру нет игр.</p>{% endfor %}</div>
 {% if jp %}<a href="{{u('/admin',jc=jc,jg=jg,jq=jq,jp=[0,jp-50]|max)}}#java">← Назад</a>{% endif %}
 {% if jp+50<jar_count %}<a href="{{u('/admin',jc=jc,jg=jg,jq=jq,jp=jp+50)}}#java">Дальше →</a>{% endif %}
 <fieldset><legend>Что взять из MobyGames</legend>

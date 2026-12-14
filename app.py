@@ -164,6 +164,12 @@ def init():
         if db.execute("pragma user_version").fetchone()[0] < 14:
             db.execute("drop table if exists rejar")
             db.execute("pragma user_version=14")
+        if db.execute("pragma user_version").fetchone()[0] < 15:
+            db.execute(
+                "alter table files add column screen_source text not null default ''"
+            )
+            variants.backfill_screens(db)
+            db.execute("pragma user_version=15")
         feeds.export(db)
 
 
@@ -840,6 +846,9 @@ def back_link():
     return url()
 
 
+GAME_SCREENS = "group_concat(distinct case when screen_source!='' then '≈'||size else nullif(size,'') end)"
+
+
 def games(cat):
     c = cat["id"]
     genre = sections.resolve(g.db, c, request.args.get("genre", "")[:40])
@@ -882,7 +891,7 @@ def games(cat):
         sort if sort in ("new", "top") else default_order(c), "fold(title)"
     )
     items = sql(
-        f"""select min(id),title,count(*),max(case when preview then id end),genre,sum(downloads),group_concat(distinct nullif(size,'')),max(info) from files where ext='jar' and cat=? and (?='' or genre=?) and instr(fold(title),?) group by genre,fold(title),publisher(info) order by {order},min(id) limit ? offset ?""",
+        f"""select min(id),title,count(*),max(case when preview then id end),genre,sum(downloads),{GAME_SCREENS},max(info) from files where ext='jar' and cat=? and (?='' or genre=?) and instr(fold(title),?) group by genre,fold(title),publisher(info) order by {order},min(id) limit ? offset ?""",
         c,
         genre,
         genre,
@@ -934,12 +943,22 @@ def software(f, versions, body, back, photos=(), shot=0):
                 "jar": asset("/d/" + key + ".jar"),
                 "jad": asset("/d/" + key + ".jad"),
                 "size": kb(v["bytes"]),
-                "screen": v["size"] or variants.hint({}, v["variant"]),
+                "screen": v["size"],
+                "estimated": bool(v["screen_source"]),
                 "variant": v["variant"] if len(versions) > 1 else "",
                 "tags": parts[2:],
                 "downloads": v["downloads"],
             }
         )
+    expanded = request.args.get("full") == "1"
+    description_link = ""
+    if len(body) > 240:
+        options = {"shot": shot, "p": offset()}
+        if not expanded:
+            options["full"] = 1
+            end = body.rfind(" ", 160, 241)
+            body = body[: end if end > 0 else 240].rstrip() + "…"
+        description_link = url(request.path, **options)
     return page(
         f["title"],
         more([], versions[offset() :], 12, {}) + star_link("file", f["id"]),
@@ -951,6 +970,8 @@ def software(f, versions, body, back, photos=(), shot=0):
         version_count=len(versions),
         vendor=(f["info"].split(" · ") + [""])[1],
         description=body,
+        description_link=description_link,
+        expanded=expanded,
         photos=photos,
         shot=shot,
         back=back,
@@ -990,7 +1011,7 @@ def game_detail(f):
     for v in versions:
         key = str(v["id"])
         label = (
-            (v["size"] or "Авто")
+            (("~" if v["screen_source"] else "") + (v["size"] or "Экран ?"))
             + " · "
             + (v["variant"] or "№" + key)
             + f" · {v['bytes'] // 1024} КБ · ↓{v['downloads']}"
@@ -2951,6 +2972,8 @@ def admin():
                                 .replace("×", "x")
                                 .replace("х", "x")
                             )
+                            if size != f["size"] or request.form.get("confirm_screen"):
+                                sql("update files set screen_source='' where id=?", key)
                             if size and not re.fullmatch(r"\d{2,4}x\d{2,4}", size):
                                 abort(400, "Укажите экран в формате 240x320")
                         sql(
@@ -3194,7 +3217,7 @@ def admin():
         jar_files=one("select count(*)" + jar_where, *jar_args)[0],
         rp=rp,
         jars=sql(
-            "select min(id) id,title,info,size,variant,genre,preview,cat,ext,count(*) builds"
+            f"select min(id) id,title,info,{GAME_SCREENS} screens,variant,genre,preview,cat,ext,count(*) builds"
             + jar_where
             + " group by cat,genre,fold(title),publisher(info) order by fold(title),id limit 50 offset ?",
             *jar_args,

@@ -2,8 +2,10 @@
 
 import io
 import re
+import struct
 import zipfile
 import zlib
+from pathlib import Path
 
 from PIL import Image
 
@@ -29,6 +31,40 @@ PHONES = {
     r"6230i": "208x208",
     r"n97|5800": "360x640",
 }
+
+
+SCREENS_DB = Path(__file__).with_name("seed") / "screens.bin"
+RECORD = struct.Struct(">32sHH")
+
+
+def lookup_screen(digest):
+    """Match the entire file hash. Read a few pages instead of loading the catalogue."""
+    key = bytes.fromhex(digest)
+    with SCREENS_DB.open("rb") as file:
+        lo, hi = 0, file.seek(0, 2) // RECORD.size
+        while lo < hi:
+            mid = (lo + hi) // 2
+            file.seek(mid * RECORD.size)
+            candidate, width, height = RECORD.unpack(file.read(RECORD.size))
+            if candidate == key:
+                return f"{width}x{height}"
+            if candidate < key:
+                lo = mid + 1
+            else:
+                hi = mid
+    return ""
+
+
+def backfill_screens(db):
+    rows = db.execute(
+        "select id,cat,hash from files where ext='jar' and size=''"
+    ).fetchall()
+    for i, cat, digest in rows:
+        if size := lookup_screen(digest):
+            db.execute(
+                "update files set size=?,screen_source='hash',models=? where id=?",
+                (size, compatible_models(cat, "jar", size), i),
+            )
 
 
 def publisher(info):
@@ -64,7 +100,7 @@ def hint(fields, name):
     return sizes.pop() if len(sizes) == 1 else ""
 
 
-def inspect_jar(raw, name):
+def inspect_jar(raw, name, known, digest):
     with zipfile.ZipFile(io.BytesIO(raw)) as jar:
         if (
             len(jar.filelist) > 2000
@@ -72,7 +108,13 @@ def inspect_jar(raw, name):
         ):
             raise ValueError
         fields = metadata(jar.read("META-INF/MANIFEST.MF"))
-        screen = hint(fields, name)
+        if known:
+            return fields, known, None
+        if screen := hint(fields, ""):
+            return fields, screen, ""
+        if screen := lookup_screen(digest):
+            return fields, screen, "hash"
+        screen = hint({}, name)
         if not screen:
             sizes = set()
             for item in jar.filelist:
@@ -100,7 +142,7 @@ def inspect_jar(raw, name):
                         pass
             if len(sizes) == 1:
                 screen = sizes.pop()
-    return fields, screen
+    return fields, screen, "local" if screen else ""
 
 
 def clean(text, n):
@@ -112,8 +154,9 @@ def enrich(db, i, raw, name):
     import cms
 
     f = db.execute("select * from files where id=?", (i,)).fetchone()
-    fields, size = inspect_jar(raw, name)
-    screen = f["size"] or size
+    fields, screen, source = inspect_jar(raw, name, f["size"], f["hash"])
+    if source is None:
+        source = f["screen_source"]
     description = f["body"] or clean(fields.get("midlet-description"), 3000)
     genre = (
         f["genre"]
@@ -121,10 +164,13 @@ def enrich(db, i, raw, name):
         else clean(fields.get("midlet-genre") or fields.get("game-genre"), 40)
     )
     sources = ["JAR"]
+    if source == "hash":
+        sources.append("JARchive SHA-256")
     db.execute(
-        "update files set size=?,models=?,genre=?,body=? where id=?",
+        "update files set size=?,screen_source=?,models=?,genre=?,body=? where id=?",
         (
             screen,
+            source,
             compatible_models(f["cat"], "jar", screen),
             genre or "Прочее",
             description,
