@@ -9,11 +9,17 @@
   const csrf = dialog.querySelector("[name=csrf]").value;
   let catalog, selection, section, folder, parents, busy = false;
 
-  function button(label, select) {
+  function button(label, select, item) {
     const control = document.createElement("button");
     control.type = "button";
     control.className = "sub";
     control.textContent = label;
+    if (item?.has_icon) {
+      const img = document.createElement("img");
+      img.src = "/catalog-icon/" + ("section" in item ? "folders" : "sections") + "/" + item.id + ".png";
+      img.alt = "";
+      control.prepend(img, " ");
+    }
     control.onclick = select;
     return control;
   }
@@ -24,7 +30,7 @@
     places.replaceChildren();
     if (section === null) {
       for (const row of catalog.sections) {
-        places.append(button(row.name, () => choose(row.id)));
+        places.append(button(row.name, () => choose(row.id), row));
       }
     } else {
       const category = catalog.sections.find(row => row.id === section);
@@ -35,7 +41,7 @@
         trail.unshift(parents.get(key));
       for (const item of trail) path.append(button(item.name, () => choose(section,item.id)));
       const children = catalog.folders.filter(row => row.section === section && row.parent === folder);
-      for (const row of children) places.append(button(row.name, () => choose(section,row.id)));
+      for (const row of children) places.append(button(row.name, () => choose(section,row.id), row));
       if (!children.length) places.textContent = "Вложенных папок нет";
     }
     confirm.disabled = section === null ||

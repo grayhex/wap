@@ -2859,3 +2859,120 @@ class Portal(unittest.TestCase):
             with connect() as db:
                 db.execute("delete from files where id=?", (key,))
             (ROOT / digest).unlink(missing_ok=True)
+
+    @patch.dict(os.environ, CATALOG_API_TOKEN="agent-tree")
+    def test_catalog_folder_api(self):
+        def call(method, path, status=200, **kwargs):
+            r = self.client.open(
+                "/api/catalog/v1" + path,
+                method=method,
+                headers={"Authorization": "Bearer agent-tree"},
+                **kwargs,
+            )
+            self.assertEqual(r.status_code, status, r.text)
+            return r.json if r.is_json else None
+
+        section = call("POST", "/sections", 201, json={"name": "Новые мелодии"})["id"]
+        call("PATCH", f"/sections/{section}", json={"name": "Рингтоны API"})
+
+        def folder(name, parent=0):
+            return call(
+                "POST",
+                "/folders",
+                201,
+                json={"section": section, "name": name, "parent": parent},
+            )["id"]
+
+        midi = folder("MIDI")
+        poly = folder("Полифония", midi)
+        mono = folder("Монофония", midi)
+        rock = folder("Рок", midi)
+        call("PATCH", f"/folders/{midi}", 400, json={"parent": poly})
+        call("DELETE", f"/folders/{midi}", 400)
+        call("DELETE", f"/sections/{section}", 409)
+        call("DELETE", "/sections/1", 409)
+        call(
+            "POST", "/folders", 400, json={"section": 4, "parent": midi, "name": "Поп"}
+        )
+        with connect() as db:
+            ids = [
+                db.execute(
+                    """insert into files(cat,music_dir,title,ext,hash,bytes)
+                values(?,?,'Трек','mid',?,45)""",
+                    (section, midi, "api-test-" + str(i)),
+                ).lastrowid
+                for i in range(2)
+            ]
+        try:
+            data = {
+                "section": section,
+                "source": midi,
+                "target": poly,
+                "files": ids,
+                "folders": [rock],
+            }
+            call("POST", "/move", 404, json=dict(data, files=ids + [999999999]))
+            self.assertEqual(
+                len(call("GET", f"/files?section={section}&folder={midi}")["items"]), 2
+            )
+            self.assertEqual(
+                call("POST", "/move", json=data), {"files": 2, "folders": 1}
+            )
+            call("POST", "/move", 409, json=dict(data, folders=[]))
+            call(
+                "PATCH", f"/folders/{rock}", json={"parent": mono, "name": "Рок-н-ролл"}
+            )
+            for kind, key, path in (
+                ("sections", section, "/"),
+                ("folders", poly, f"/files?c={section}&folder={midi}"),
+            ):
+                endpoint = f"/{kind}/{key}/icon"
+                call(
+                    "PUT",
+                    endpoint,
+                    400,
+                    data={"image": (io.BytesIO(b"bad"), "bad.png")},
+                )
+                url = call(
+                    "PUT",
+                    endpoint,
+                    data={
+                        "image": (
+                            io.BytesIO(Path("static/club-logo.png").read_bytes()),
+                            "logo.png",
+                        )
+                    },
+                )["url"]
+                with Image.open(io.BytesIO(self.client.get(url).data)) as image:
+                    self.assertEqual(image.size, (16, 16))
+                    self.assertEqual(image.mode, "RGBA")
+                for mode in ("x", "h"):
+                    self.assertIn(
+                        url,
+                        self.client.get(
+                            path + ("&" if "?" in path else "?") + "v=" + mode
+                        ).text,
+                    )
+                self.assertNotIn(
+                    url,
+                    self.client.get(
+                        path + ("&" if "?" in path else "?") + "v=x&lite=1"
+                    ).text,
+                )
+                call("DELETE", endpoint, 204)
+                self.assertEqual(self.client.get(url).status_code, 404)
+        finally:
+            with connect() as db:
+                db.execute("delete from files where cat=?", (section,))
+            for key in (rock, mono, poly, midi):
+                call("DELETE", f"/folders/{key}", 204)
+            call("DELETE", f"/sections/{section}", 204)
+
+    def test_wap_menu_art(self):
+        for skin in ("red", "green", "blue", "dark", "gray"):
+            response = self.client.get("/?v=x&skin=" + skin)
+            ET.fromstring(response.data)
+            path = f"static/scene-{skin}.png"
+            self.assertIn(path, response.text)
+            self.assertLess(Path(path).stat().st_size, 512)
+            self.assertNotIn(path, self.client.get("/?v=x&lite=1&skin=" + skin).text)

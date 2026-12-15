@@ -495,9 +495,12 @@ if(music){
   let folders=[], tracks=[], index, children;
   const expanded=new Set([0]);
   section.onchange=()=>{expanded.clear();expanded.add(0);visit(0);};
+  function folderSrc(item){
+    return item.has_icon ? "/catalog-icon/folders/"+item.id+".png" : "/static/categories/"+item.icon+".png";
+  }
   function folderIcon(item){
     const img=document.createElement("img");
-    img.src="/static/categories/"+item.icon+".png";img.alt="";
+    img.src=folderSrc(item);img.alt="";
     return img;
   }
   function link(label,action){
@@ -549,7 +552,7 @@ if(music){
     const a=link(name,()=>visit(item.id));
     if(!isDir){a.href=(item.ext?"/f/":"/books/")+item.id+"?v=h";a.onclick=null;a.target="_blank";}
     const icon=document.createElement("img");
-    icon.src=isDir?"/static/categories/"+item.icon+".png":"/static/i"+(+section.value>8?12:+section.value||21)+".png";icon.alt="";
+    icon.src=isDir?folderSrc(item):"/static/i"+(+section.value>8?12:+section.value||21)+".png";icon.alt="";
     size.textContent=isDir?(data.counts[item.id]||0)+" шт.":!item.ext?"Книга":(item.restricted?"🔒 ":"")+(item.bytes/1024).toFixed(1)+" КБ";
     if(!isDir && ["jar","sis","sisx","zip"].includes(item.ext)){
       const release=document.createElement("a");

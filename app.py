@@ -214,6 +214,14 @@ def init():
                 "alter table files add column developer text not null default ''"
             )
             db.execute("pragma user_version=20")
+        if db.execute("pragma user_version").fetchone()[0] < 21:
+            db.execute(
+                "create table section_icons(id integer primary key references categories(id) on delete cascade, data blob not null)"
+            )
+            db.execute(
+                "create table folder_icons(id integer primary key references music_dirs(id) on delete cascade, data blob not null)"
+            )
+            db.execute("pragma user_version=21")
         feeds.export(db)
 
 
@@ -761,9 +769,25 @@ def page(title, rows=(), note="", form=None, **data):
     )
 
 
+@app.get("/catalog-icon/<kind>/<int:key>.png")
+def catalog_icon(kind, key):
+    if kind == "sections":
+        row = need(
+            "select data from section_icons join categories using(id) where id=?", key
+        )
+    elif kind == "folders":
+        row = need(
+            "select data from folder_icons join music_dirs using(id) where id=? and section in (select id from categories)",
+            key,
+        )
+    else:
+        abort(404)
+    return Response(row[0], mimetype="image/png")
+
+
 def categories():
     return sql(
-        """select categories.*,count(files.id) builds, count(case when ext='jar' then 1 end) jars,
+        """select categories.*,exists(select 1 from section_icons i where i.id=categories.id) has_icon,count(files.id) builds, count(case when ext='jar' then 1 end) jars,
         case when layout='games' then count(distinct case when ext='jar' then genre||char(0)||fold(title)||char(0)||publisher(info) end)
         else count(files.id) end n from categories left join files on cat=categories.id group by categories.id"""
     ).fetchall()
@@ -1796,6 +1820,11 @@ def tree_page(section, title):
         f"{title[:32] if g.v == 'w' else title} [{total}]",
         links,
         tracks=tracks,
+        custom_icons={
+            location(d["id"]): asset(f"/catalog-icon/folders/{d['id']}.png")
+            for d in dirs[start : start + n]
+            if d["has_icon"]
+        },
         topics={
             location(d["id"]): directories.icon(d["name"], section)
             for d in dirs[start : start + n]
@@ -1844,6 +1873,11 @@ def files():
                 n,
                 {"menu": 1},
             ),
+            custom_icons={
+                url("/files", c=c["id"]): asset(f"/catalog-icon/sections/{c['id']}.png")
+                for c in cats[offset() : offset() + n]
+                if c["has_icon"]
+            },
         )
     if "c" in args:
         cat = need("select * from categories where id=?", args["c"])

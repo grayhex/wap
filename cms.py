@@ -78,7 +78,7 @@ def online(db):
     return f"Онлайн {n} ({u}/{n - u})"
 
 
-def photo(raw, side=480):
+def photo(raw, side=480, *, icon=False):
     if len(raw) > 4 * 1024**2:
         raise ValueError
     try:
@@ -91,6 +91,17 @@ def photo(raw, side=480):
             or im.width * im.height > 6000000
         ):
             raise ValueError
+        if icon:
+            tile = Image.new("RGBA", (16, 16))
+            art = ImageOps.contain(
+                ImageOps.exif_transpose(im).convert("RGBA"),
+                (16, 16),
+                Image.Resampling.LANCZOS,
+            )
+            tile.paste(art, ((16 - art.width) // 2, (16 - art.height) // 2))
+            buf = io.BytesIO()
+            tile.save(buf, "PNG", optimize=True)
+            return buf.getvalue()
         im.thumbnail((side, side))
         buf = io.BytesIO()
         ImageOps.exif_transpose(im).convert("RGB").save(buf, "JPEG", quality=82)

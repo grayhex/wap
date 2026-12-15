@@ -15,5 +15,5 @@
 <span>{{f.size|replace('x','×')}} {{kb(f.bytes)}}</span><br/>
 <a href="{{asset('/d/'~f.id~'.'~f.ext)}}">{% if graphics %}<img src="/static/categories/download.png" alt=""/> {% endif %}{{f.ext|upper}}</a>{% if f.size=='72x14' %} · <a href="{{asset('/d/'~f.id~'.otb')}}">OTB</a>{% endif %}</div>
 {% else %}
-<div class="line"><a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{% if graphics %}<img src="/static/categories/{{topics.get(href,'folder')}}.png" width="16" height="16" alt=""/> {% endif %}{{label|xmltext}}</a></div>
+<div class="line"><a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{% if graphics %}<img src="{{custom_icons[href] if custom_icons and href in custom_icons else '/static/categories/'~topics.get(href,'folder')~'.png'}}" width="16" height="16" alt=""/> {% endif %}{{label|xmltext}}</a></div>
 {% endif %}
