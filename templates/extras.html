@@ -9,20 +9,23 @@
 {% endif %}
 {% if software %}
 <div class="software">
-{% if graphics and not photos %}<p class="picture"><img src="{{asset('/preview/'~software.id) if software.preview else ('/static/game48.png' if software.cat==1 else '/static/app48.png')}}" width="48" height="48" alt=""/></p>{% endif %}
-<p class="sub">{% if graphics %}<img src="/static/categories/info.png" alt=""/> {% endif %}{{'О приложении' if software.cat==2 else 'Об игре'}}</p>
+{% if graphics and not photos %}<p class="picture"><img src="{{asset('/preview/'~software.id) if software.preview else ('/static/game48.png' if is_game else '/static/app48.png')}}" width="48" height="48" alt=""/></p>{% endif %}
+<p class="sub">{% if graphics %}<img src="/static/categories/info.png" alt=""/> {% endif %}{{'Об игре' if is_game else 'О приложении'}}</p>
 {% if badges.dev %}<p class="gc-meta">{% if graphics %}<img src="/static/i11.png" alt=""/> {% endif %}Разработчик — {% for key,name in badges.dev.items() %}<a href="{{u('/files',c=software.cat,dev=key)}}">{{name|xmltext}}</a>{{', ' if not loop.last}}{% endfor %}</p>{% endif %}
-{% if badges.tag %}<p class="gc-meta">{% if graphics %}<img src="/static/categories/{{topic_icon(software.genre)}}.png" alt=""/> {% endif %}{{"Категория" if software.cat==2 else "Жанр"}} · {% for key,name in badges.tag.items() %}<a href="{{u('/files',c=software.cat,genre=key) if software.cat==2 else u('/files',c=software.cat,tag=key)}}">{{name|xmltext}}</a>{{', ' if not loop.last}}{% endfor %}</p>{% endif %}
+{% if software_folder and not is_game %}<p class="gc-meta">{% if graphics %}<img src="/static/categories/{{software_icon}}.png" alt=""/> {% endif %}<a href="{{u('/files',c=software.cat,folder=software_folder.id)}}">{{software_folder.path|xmltext}}</a></p>
+{% elif badges.tag %}<p class="gc-meta">{% if graphics %}<img src="/static/categories/{{topic_icon(software.genre)}}.png" alt=""/> {% endif %}{{"Категория" if not is_game else "Жанр"}} · {% for key,name in badges.tag.items() %}<a href="{{u('/files',c=software.cat,genre=key) if not is_game else u('/files',c=software.cat,tag=key)}}">{{name|xmltext}}</a>{{', ' if not loop.last}}{% endfor %}</p>{% endif %}
 {% if facts.date %}<p class="gc-meta">Выход на J2ME · {{facts.date|xmltext}}</p>{% endif %}
 {% if moby_id %}<p class="gc-meta"><a href="https://www.mobygames.com/game/{{moby_id}}/">MobyGames #{{moby_id}}</a>{% if facts.score %} · ★ {{facts.score|xmltext}}/10{% endif %}</p>{% endif %}
-<p class="gc-meta">Скачиваний · {{downloaded}} / Версий · {{version_count}}</p>
+<p class="gc-meta">Скачиваний · {{downloaded}}{% if is_game %} / Версий · {{version_count}}{% endif %}{% if software.added %}<br/>Добавлено · {{software.added[:10]}}{% endif %}{% if software.last_download %}<br/>Последнее скачивание · {{software.last_download[:10]}}{% endif %}</p>
 {% if description %}<p class="gc-desc"><b>Описание</b><br/>{{description|xmltext}}{% if description_link %} <a href="{{description_link}}">{{'Свернуть' if expanded else 'Читать полностью'}}</a>{% endif %}</p>{% endif %}
-<p class="sub gc-download">{% if graphics %}<img src="/static/categories/download.png" alt=""/> {% endif %}Загрузить · версии</p>
+<p class="sub gc-download">{% if graphics %}<img src="/static/categories/download.png" alt=""/> {% endif %}Загрузить{{' · версии' if is_game}}</p>
 {% for b in builds %}<div class="build">
 {% if b.variant %}<b>{{b.variant|xmltext}}</b><br/>{% endif %}
-{% if b.screen %}<span class="badge screen">{{'≈' if b.estimated}}{{b.screen|xmltext}}</span> {% else %}<span class="badge spec">Экран неизвестен</span> {% endif %}
+{% if b.screen %}<span class="badge screen">{{'≈' if b.estimated}}{{b.screen|xmltext}}</span> {% elif b.jad %}<span class="badge spec">Экран неизвестен</span> {% endif %}
+{% if b.platform %}<span class="badge spec">{{b.platform|xmltext}}</span>{% endif %}
 {% for tag in b.tags %}<span class="badge{{' spec' if not loop.first}}">{{'v' if loop.first}}{{tag|xmltext}}</span> {% endfor %}
-<p class="jar-download">{% if graphics %}<img src="/static/i2.png" alt=""/> {% endif %}<a href="{{b.jar}}"><b>Скачать JAR</b></a> {{b.size}} · <a href="{{b.jad}}">JAD</a> <span>↓{{b.downloads}}</span></p>
+{% if b.models %}<p>{{b.models|join(', ')|xmltext}}</p>{% endif %}
+<p class="jar-download">{% if graphics %}<img src="/static/i{{3 if not b.jad else 2}}.png" alt=""/> {% endif %}<a href="{{b.link}}"><b>Скачать {{b.format}}</b></a> {{b.size}}{% if b.jad %} · <a href="{{b.jad}}">JAD</a>{% endif %}{% if is_game %} <span>↓{{b.downloads}}</span>{% endif %}</p>
 </div>{% endfor %}
 {% if builds|selectattr('estimated')|list %}<p>≈ Предполагаемое разрешение</p>{% endif %}
 </div>

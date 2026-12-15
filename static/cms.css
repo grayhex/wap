@@ -211,12 +211,6 @@ html body.admin button:hover {background:#5521a9}
 .admin .transfer{justify-content:start;padding-top:16px}
 .admin .transfer a{margin-left:auto}
 .admin #library button:disabled{opacity:.5}
-#music-destination{width:min(560px,92vw);border:1px solid #c9cbe1;color:#292937;border-radius:8px;padding:20px}
-#music-destination::backdrop{background:#12152b80}
-#music-destination select,#music-destination input{width:100%;margin-bottom:8px}
-#music-destination select{height:240px;padding:0}
-#music-destination option{padding:5px}
-#music-destination [role=alert]{color:#a12740}
 .monitor .scroll{overflow:auto}
 .monitor table{white-space:nowrap;width:100%;font-size:14px;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .monitor td,.monitor th{text-align:right;padding:8px;border-bottom:1px solid var(--rule)}
@@ -351,3 +345,24 @@ html body.admin .view-switch button:not(#theme)[aria-pressed=true]{color:#6924c0
 .admin .dash-grid a.recent{min-width:0}
 .admin .recent span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .admin #dashboard .dash-head a{color:white}
+
+.admin .section-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.admin .section-tabs a{border:1px solid var(--rule);border-radius:6px;padding:6px 10px}
+.admin .section-tabs [aria-current]{background:#f3eaff;font-weight:600;border-color:#cba9ed}
+.admin .row-actions{grid-column:1/-1;display:flex;justify-content:flex-start;gap:12px;align-items:center;margin:0}
+.admin #tracks small{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:5px}
+.admin #tracks small a{margin:0 4px}
+html body.admin .move-row:not(#theme){font:inherit;padding:4px 6px}
+.admin .file-filters{margin:8px 0 12px}
+.admin #file-destination h3{margin:0}
+.admin .move-path,.admin .move-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.admin .move-path{padding:8px 0;border-block:1px solid var(--rule)}
+.admin .move-controls{justify-content:flex-end}
+.admin .move-places{max-height:44vh;overflow:auto;padding:8px 0}
+.admin .move-places button{display:block;width:100%;text-align:left;margin:4px 0}
+.admin #file-destination [role=alert]{color:#a12740}
+@media(max-width:740px){
+  .admin .section-tabs{gap:4px}
+  .admin .section-tabs a{padding:4px 7px}
+  .admin #tracks small{max-width:110px}
+}

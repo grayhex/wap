@@ -794,6 +794,7 @@ class Portal(unittest.TestCase):
             200,
         )
         browser = self.client.get(endpoint + f"&mf={root}").json
+        self.assertEqual({d["section"] for d in browser["dirs"]}, {4})
         target = next(d["id"] for d in browser["dirs"] if d["name"] == "Жанры")
         ids = [f["id"] for f in browser["files"][:2]]
         self.assertEqual((len(browser["files"]), browser["total"]), (50, 55))
@@ -2516,3 +2517,185 @@ class Portal(unittest.TestCase):
         self.assertIn("2.0", self.client.get(f"/f/{row['id']}?v=x").text)
         with self.client.get(f"/d/{row['id']}.zip") as res:
             self.assertEqual(res.data, new)
+
+    def test_z_apps_tree_and_content_api(self):
+        import directories
+
+        with connect() as db:
+            origin = directories.folder(db, ["Тест приложений"], 2)
+            target = directories.folder(db, ["Тест Symbian", "Интернет"], 3)
+            i = db.execute(
+                """insert into files(cat,music_dir,title,body,ext,hash,bytes,info,downloads)
+                values(2,?,'Тестовая карточка','', 'sisx','test-agent-card',2048,'Symbian 9+',17)""",
+                (origin,),
+            ).lastrowid
+        try:
+            base = "/api/catalog/v1"
+            self.assertEqual(self.client.get(base + "/tree").status_code, 404)
+            with patch.dict(
+                os.environ,
+                {"CATALOG_API_TOKEN": "test-agent-key", "DOMAIN": "test.invalid"},
+            ):
+                headers = {"Authorization": "Bearer test-agent-key"}
+
+                def get(path, **kwargs):
+                    return self.client.get(
+                        base + path, base_url="https://test.invalid", **kwargs
+                    )
+
+                self.assertEqual(get("/tree").status_code, 401)
+                self.assertEqual(
+                    self.client.get(base + "/tree", headers=headers).status_code, 403
+                )
+                self.assertIn(
+                    target,
+                    [d["id"] for d in get("/tree", headers=headers).json["folders"]],
+                )
+
+                def patch_card(data):
+                    return self.client.patch(
+                        base + f"/files/{i}",
+                        base_url="https://test.invalid",
+                        headers=headers,
+                        json=data,
+                    )
+
+                self.assertEqual(
+                    patch_card({"section": 1, "folder": target}).status_code, 400
+                )
+                self.assertEqual(
+                    patch_card(
+                        {"section": 3, "folder": target, "size": "bad"}
+                    ).status_code,
+                    400,
+                )
+                self.assertEqual(
+                    get(f"/files/{i}", headers=headers).json["music_dir"], origin
+                )
+                card = patch_card(
+                    {
+                        "section": 3,
+                        "folder": target,
+                        "body": "Описание программы",
+                        "developer": "Publisher",
+                        "size": "320×240",
+                        "variant": "1.2",
+                    }
+                ).json
+                self.assertEqual(
+                    (card["cat"], card["music_dir"], card["size"], card["downloads"]),
+                    (3, target, "320x240", 17),
+                )
+                self.assertEqual(
+                    get(
+                        "/files",
+                        headers=headers,
+                        query_string={"section": 3, "folder": target},
+                    ).json["items"][0]["id"],
+                    i,
+                )
+
+                def upload_picture():
+                    return self.client.post(
+                        base + f"/files/{i}/screenshots",
+                        base_url="https://test.invalid",
+                        headers=headers,
+                        data={
+                            "image": (
+                                io.BytesIO(Path("seed/fog.jpg").read_bytes()),
+                                "s.jpg",
+                            )
+                        },
+                    )
+
+                self.assertEqual(upload_picture().status_code, 201)
+                self.assertEqual(upload_picture().status_code, 200)
+                self.assertEqual(
+                    len(get(f"/files/{i}", headers=headers).json["screenshots"]), 1
+                )
+            for mode in ("h", "x"):
+                body = self.client.get(f"/f/{i}?v={mode}").text
+                for text in (
+                    "Скачать SISX",
+                    "Описание программы",
+                    "Publisher",
+                    "320x240",
+                    "17",
+                    "Скриншот",
+                ):
+                    self.assertIn(text, body)
+                self.assertNotIn("Скачать JAR", body)
+            root = self.client.get("/files?c=3&v=x").text
+            self.assertNotIn("Обычный каталог", root)
+            self.assertNotIn('name="q"', root)
+            self.assertIn("Поиск", root)
+            self.assertIn("Главная", root)
+            self.assertEqual(
+                self.client.get("/files?c=3&browse=1&v=x").status_code, 302
+            )
+            for mode in ("h", "x", "w"):
+                results = self.client.get(f"/search?c=3&v={mode}").text
+                self.assertIn('name="q"', results)
+                self.assertIn('name="c" value="3"', results)
+            self.admin()
+            r = self.post(
+                "/admin?move_files=1",
+                files=f"[{i}]",
+                section=3,
+                source=target,
+                target_section=2,
+                target_folder=origin,
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json, {"moved": 1})
+            with connect() as db:
+                self.assertEqual(
+                    tuple(
+                        db.execute(
+                            "select cat,music_dir,downloads from files where id=?", (i,)
+                        ).fetchone()
+                    ),
+                    (2, origin, 17),
+                )
+        finally:
+            with connect() as db:
+                db.execute("delete from files where id=?", (i,))
+                db.execute(
+                    "delete from music_dirs where id in (?,?) or (name='Тест Symbian' and section=3)",
+                    (origin, target),
+                )
+
+    def test_application_card_developer_link_filters_the_catalog(self):
+        import directories
+
+        with connect() as db:
+            folder = directories.folder(db, ["Тест разработчика"], 2)
+            first = db.execute(
+                """insert into files(cat,title,ext,hash,bytes,info,developer)
+                   values(2,'Подходящая утилита','jar','test-app-developer-hit',2048,'', 'Test Studio')"""
+            ).lastrowid
+            db.execute(
+                """insert into files(cat,title,ext,hash,bytes,info)
+                   values(2,'Другая утилита','jar','test-app-developer-other',2048,'')"""
+            )
+        try:
+            for location in (None, folder):
+                with connect() as db:
+                    db.execute(
+                        "update files set music_dir=? where id=?", (location, first)
+                    )
+                for mode in ("h", "x"):
+                    with self.subTest(folder=location, version=mode):
+                        card = self.client.get(f"/f/{first}?v={mode}").text
+                        self.assertIsNotNone(
+                            match := re.search(r"dev=([a-f0-9]{16})", card)
+                        )
+                        results = self.client.get(f"/files?c=2&dev={match[1]}&v={mode}")
+                        self.assertEqual(results.status_code, 200)
+                        self.assertIn(f"/f/{first}", results.text)
+                        self.assertIn("Подходящая утилита", results.text)
+                        self.assertNotIn("Другая утилита", results.text)
+        finally:
+            with connect() as db:
+                db.execute("delete from files where hash like 'test-app-developer-%'")
+                db.execute("delete from music_dirs where id=?", (folder,))

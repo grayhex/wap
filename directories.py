@@ -142,7 +142,7 @@ def contents(db, node, query, start, section=4):
         "dirs": [
             dict(r, icon=icon(r["name"], section))
             for r in db.execute(
-                "select id,name,max(0,parent) parent,path from music_dirs where section=? order by fold(name)",
+                "select id,section,name,max(0,parent) parent,path from music_dirs where section=? order by fold(name)",
                 (section,),
             )
         ],
