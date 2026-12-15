@@ -1,6 +1,7 @@
 <div class="software song">
 <p class="sub gc-download">{% if graphics %}<img src="/static/categories/download.png" alt=""/> {% endif %}Загрузить · {{track.ext|upper}}</p>
 <p class="gc-desc"><a href="{{download_url}}"><b>{{(track.original_name or track.title~'.'~track.ext)|xmltext}}</b></a><br/>{{kb(track.bytes)}} · <a href="{{download_url}}">Скачать {{track.ext|upper}}</a></p>
+{% if nokia_url %}<p class="gc-meta"><a class="nokia-link" href="{{nokia_url}}">Код для Nokia</a></p>{% endif %}
 {% if track.body %}<p class="gc-desc">{{track.body|xmltext}}</p>{% endif %}
 {% if track.info %}<p class="gc-meta">{% if graphics %}<img src="/static/i4.png" alt=""/> {% endif %}{{track.info|xmltext}}</p>{% endif %}
 <p class="gc-meta">Скачиваний · <b>{{track.downloads}}</b>

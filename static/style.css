@@ -716,3 +716,8 @@ html.gray {
 .theme-cover img {height:auto;width:auto;max-height:220px}
 .theme-cover small {color:var(--muted)}
 .theme-placeholder img {image-rendering:pixelated}
+
+.composer code {font-family:monospace;font-size:1.28rem;white-space:nowrap;display:inline-block;padding:3px 4px}
+.composer .composer-code,.composer .composer-keys {background:var(--panel);line-height:1.6}
+.composer-keys small {display:block;color:var(--text)}
+.nokia-link {display:inline-block;font-weight:bold;padding:4px 0}

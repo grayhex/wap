@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE wml PUBLIC "-//WAPFORUM//DTD WML 1.1//EN" "http://www.wapforum.org/DTD/wml_1.1.xml">
+<wml><card id="nokia" title="Nokia"><p>
+{% autoescape true %}
+<b>{{nokia.bpm}} BPM · Нот {{nokia.notes}}</b><br/>
+{% if nokia_help %}Nokia 3210, 3310, 3330.<br/>
+Очистите Composer (9-3 / 5-4). Скобки: держите клавишу. Старт: 1/4, октава 1. Сверьте первый знак. Задайте темп и сохраните.<br/>
+{% else %}{% if nokia.shortened %}Короткая версия<br/>{% endif %}
+{% for note, keys in nokia_pairs %}{{nokia_position + loop.index}}. {{note}} · <b>{{keys}}</b><br/>{% endfor %}
+{% if nokia_prev %}<a href="{{nokia_prev}}">Назад</a> {% endif %}{% if nokia_next %}<a href="{{nokia_next}}">Далее</a>{% endif %}<br/>{% endif %}
+<a href="{{nokia_toggle}}">{{'К коду' if nokia_help else 'Как ввести'}}</a> · <a href="{{back}}">К MIDI</a>
+</p></card></wml>
+{% endautoescape %}

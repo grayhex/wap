@@ -41,6 +41,7 @@ import metrics
 import midlet
 import moby
 import music
+import nokia_composer
 import phones
 import sections
 import studios
@@ -757,7 +758,11 @@ def page(title, rows=(), note="", form=None, **data):
                 if f["preview"] or f["ext"] in ("jar", "sis", "sisx", "py")
             }
     data["graphics"] = request.args.get("lite") != "1"
-    template = {"h": "page.html", "x": "mp.xml", "w": "wap.xml"}[g.v]
+    template = {
+        "h": "page.html",
+        "x": "mp.xml",
+        "w": "nokia.wml" if data.get("nokia") else "wap.xml",
+    }[g.v]
     return Response(
         render_template(template, title=title, rows=rows, note=note, form=form, **data),
         content_type={
@@ -2075,6 +2080,56 @@ def vote(i):
     return jump("/f/" + str(i))
 
 
+def composer_link(f):
+    if f["cat"] != 4 or f["ext"] != "mid" or not f["music_dir"]:
+        return None
+    path = directories.directory(g.db, f["music_dir"])["path"].casefold()
+    if "монофони" in path or "monophon" in path:
+        return url(f"/f/{f['id']}/nokia")
+    return None
+
+
+@app.get("/f/<int:i>/nokia")
+def composer(i):
+    f = need("select * from files where id=?", i)
+    if not composer_link(f):
+        abort(404)
+    try:
+        score, error = nokia_composer.load(ROOT / f["hash"])
+    except OSError:
+        abort(404)
+    card = url(f"/f/{i}")
+    rows = [("К мелодии", card)]
+    if not score:
+        return page("Код для Nokia", rows, error, back=card)
+    if g.v == "w":
+        size = 5
+        last = (len(score.pairs) - 1) // size
+        part = min(last, max(0, request.args.get("p", 0, int)))
+        help_page = request.args.get("help") == "1"
+        return page(
+            "Код Nokia",
+            nokia=score,
+            nokia_pairs=score.pairs[part * size : (part + 1) * size],
+            nokia_position=part * size,
+            nokia_help=help_page,
+            nokia_prev=url(f"/f/{i}/nokia", p=part - 1) if part else None,
+            nokia_next=url(f"/f/{i}/nokia", p=part + 1) if part < last else None,
+            nokia_toggle=url(
+                f"/f/{i}/nokia", p=part, **({} if help_page else {"help": 1})
+            ),
+            back=card,
+        )
+    return page(
+        "Код для Nokia",
+        nokia=score,
+        nokia_pairs=score.pairs,
+        nokia_title=f["title"],
+        nokia_models=nokia_composer.MODELS,
+        back=card,
+    )
+
+
 @app.get("/f/<int:i>")
 def detail(i):
     f = need("select * from files where id=?", i)
@@ -2126,6 +2181,7 @@ def detail(i):
         url("/files", c=f["cat"], folder=f["music_dir"]) if f["music_dir"] else None
     )
     if f["cat"] == 4:
+        nokia_url = composer_link(f)
         comments = "/comments/" + str(i)
         up, down = one(
             """select count(case when score=1 then 1 end),count(case when score=-1 then 1 end)
@@ -2134,6 +2190,8 @@ def detail(i):
         )
         links.append((f"Комментарии [{room_count(comments)}]", url(comments)))
         if g.v == "w":
+            if nokia_url:
+                links.insert(1, ("Код для Nokia", nokia_url))
             links.append(("К мелодиям", music_back or url("/files", c=4)))
         else:
             links = links[1:]
@@ -2146,6 +2204,7 @@ def detail(i):
             else "",
             file=f,
             track=f,
+            nokia_url=nokia_url,
             track_path=path["path"],
             positive=up,
             negative=down,

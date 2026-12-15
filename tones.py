@@ -37,20 +37,22 @@ def parse(raw):
         raise BadRequest("Неверный MIDI") from exc
 
 
-def notes(song, track, start, duration, speed, poly):
+def notes(song, track, start, duration, speed, poly, *, percussion=True):
     events = []
     for i, t in enumerate(song.tracks):
         tick = 0
         for msg in t:
             tick += msg.time
             if msg.type == "set_tempo" or (
-                track in (-1, i) and msg.type in ("note_on", "note_off")
+                track in (-1, i)
+                and msg.type in ("note_on", "note_off")
+                and (percussion or msg.channel != 9)
             ):
                 events.append((tick, i, msg))
     tempo, prev, sec = 500000, 0, 0
     playing = {}
     out = []
-    end = start + duration * speed
+    end = math.inf if duration is None else start + duration * speed
     for tick, i, m in sorted(events, key=lambda x: x[0]):
         sec += mido.tick2second(tick - prev, song.ticks_per_beat, tempo)
         prev = tick
@@ -74,7 +76,7 @@ def notes(song, track, start, duration, speed, poly):
         if m.type == "note_on" and m.velocity:
             playing[key] = (sec, m.velocity)
     for (_, _, pitch), (at, v) in playing.items():
-        if end > at:
+        if duration is not None and end > at:
             out.append(((max(start, at) - start) / speed, duration, pitch, v))
     accepted = []
     active = {}
