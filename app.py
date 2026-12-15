@@ -557,12 +557,18 @@ def close(err):
 @app.errorhandler(HTTPException)
 def error(e):
     if request.endpoint == "admin" and (
-        "music" in request.args or "library" in request.args
+        "music" in request.args
+        or "library" in request.args
+        or request.accept_mimetypes.best == "application/json"
     ):
         return {
             "error": e.description
-            if e.code == 400
-            else "Проверьте сеанс администратора и размер архива"
+            if e.code == 400 and not e.description.isascii()
+            else {
+                403: "Сеанс истёк. Войдите в админку заново.",
+                413: "Файл превышает лимит сервера.",
+                429: "Слишком много запросов. Повторите через минуту.",
+            }.get(e.code, "Проверьте данные и повторите запрос.")
         }, e.code
     if not hasattr(g, "ticket"):
         return "Ошибка", e.code
@@ -2993,6 +2999,8 @@ def admin():
             offset(),
             section,
         )
+    if request.method == "GET" and "find" in request.args:
+        return cms.find_content(g.db, request.args["find"])
     if "resources" in request.args:
         return metrics.resources(g.db)
     if "music" in request.args and request.method == "POST":
@@ -3545,6 +3553,11 @@ def admin():
                 + "#manager",
                 303,
             )
+        if (
+            op in ("upload", "books")
+            and request.accept_mimetypes.best == "application/json"
+        ):
+            return {"results": results}
         if op not in ("upload", "books"):
             return redirect(url("/admin", p=offset()), 303)
     bq = request.args.get("bq", "").strip()[:50]
@@ -3555,20 +3568,33 @@ def admin():
         bs, "id desc"
     )
     g.db.create_function("fold", 1, str.casefold)
+    admin_categories = categories()
+    flow = request.args.get("upload", 0, int)
+    if flow not in range(10):
+        flow = 0
+    # Custom sections share a form with one of the built-in content types.
+    dest = request.args.get("dest", type=int)
+    target = next((c for c in admin_categories if c["id"] == dest and dest > 8), None)
+    if target and target["layout"] == "games" and not flow:
+        flow = 1
+    if flow == 9 or (target and target["layout"] == "games" and flow != 1):
+        target = None
+    destination = target["id"] if target else flow
     return page(
         "Управление",
         admin_panel=True,
+        destination=destination,
         monitor=metrics.report(g.db),
-        flow=request.args.get("upload", 0, int),
+        flow=flow,
         music_sections=music.SECTIONS,
         preset_paths=[
             r[0]
             for r in sql(
                 "select path from music_dirs where section=? order by path limit 500",
-                request.args.get("dest", request.args.get("upload", -1, int), int),
+                destination,
             )
         ]
-        if "upload" in request.args
+        if 1 <= flow <= 8
         else [],
         music_tree=directories.children(g.db, mf, fc) if fc else [],
         music_mode=one("select layout from categories where id=4")[0] == "music",
@@ -3593,7 +3619,7 @@ def admin():
         sizes=studios.SIZES,
         formats=tones.FORMATS,
         fg=fg,
-        groups=sections.options(g.db, categories()),
+        groups=sections.options(g.db, admin_categories),
         branches=sql(
             "select cat,genre,count(*) n from files group by cat,genre order by fold(genre)"
         ).fetchall(),
@@ -3670,7 +3696,7 @@ def admin():
         ],
         articles=sql("select * from articles order by id desc"),
         results=results,
-        cats=categories(),
+        cats=admin_categories,
         **chat.admin_data(),
         members=sql(
             "select id,name,blocked,exists(select 1 from avatars where uid=users.id) photo from users order by id desc"

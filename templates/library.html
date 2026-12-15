@@ -8,6 +8,7 @@
 <div class="library-tools"><form id="new-folder">{{csrf()}}<input name="name" required maxlength="80" placeholder="Название папки" aria-label="Новая папка"><button>+ Создать</button></form>
 <form id="track-filter"><input type="search" name="q" maxlength="64" placeholder="Файлы в этой папке" aria-label="Найти файл"><button>Найти</button></form></div>
 <div class="location"><div id="crumbs"></div><a href="#library" id="rename-folder" hidden>Переименовать</a><a href="#library" id="delete-folder" hidden>Удалить пустую</a></div>
+<div class="view-switch" aria-label="Вид папки"><button type="button" data-view="tree">Дерево</button><button type="button" data-view="list">Список</button><button type="button" data-view="grid">Плитки</button></div>
 <div class="explorer">
 <div id="branches" aria-label="Дерево каталогов"></div>
 <div class="pane">

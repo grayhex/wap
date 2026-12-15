@@ -1,5 +1,5 @@
 <div class="dash-grid monitor">
-<div><h3>Посещаемость · UTC</h3>
+<div data-widget="audience"><h3>Посещаемость · UTC</h3>
 <div class="scroll"><table><thead><tr><th>Дата</th><th>Посетители*</th><th>Просмотры</th><th>Скачано</th><th>МиБ</th></tr></thead>
 <tbody>{% for day in monitor.days %}
 <tr><td>{{day.day[5:]}}</td><td>{{day.visitors}}</td><td>{{day.views}}</td><td>{{day.downloads}}</td><td>{{(day.traffic/1048576)|round(2)}}</td></tr>
@@ -7,7 +7,7 @@
 {% if monitor.days %}{% set d=monitor.days[0] %}<p>{{d.day}} · HTML {{d.html}} · WAP 2 {{d.xhtml}} · WML {{d.wml}}</p>{% endif %}
 <p><small>* Уникальные посетители за сутки, приблизительно. Трафик публичных GET без статики и сжатия прокси.</small></p>
 </div>
-<div><h3>Ресурсы · {{online}}</h3>
+<div data-widget="system"><h3>Ресурсы · {{online}}</h3>
 {% set h=monitor.host %}
 <p>CPU приложения <b id="cpu">Замер…</b></p>
 <p>RAM <b id="mem">{{(h.ram/1048576)|round|int if h.ram is defined else '—'}}{% if h.limit %} / {{(h.limit/1048576)|int}}{% endif %} МиБ</b></p>

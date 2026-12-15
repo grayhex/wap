@@ -122,7 +122,7 @@ def contents(db, node, query, start, section=4):
         where = """ from files where cat=? and music_dir is ?
             and instr(fold(title||' '||original_name),?)"""
         args = (section, node or None, query.casefold())
-        columns = "id,title,ext,bytes,restricted"
+        columns = "id,title,ext,bytes,restricted,preview"
         size = "sum(bytes)"
     else:
         where = " from books where music_dir is ? and instr(fold(title||' '||author),?)"

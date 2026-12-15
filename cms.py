@@ -123,3 +123,28 @@ def layout(db, i):
     ):
         abort(400)
     db.execute("update categories set layout=? where id=?", (mode, i))
+
+
+def find_content(db, query):
+    """Bound the quick switcher independently of all full admin reports."""
+    text = query.strip()[:48].casefold()
+    if len(text) < 2:
+        return {"items": []}
+    items = []
+    for kind, statement in (
+        (
+            "file",
+            """select id,title,ext,cat from files
+            where instr(fold(title||' '||original_name),?) order by id desc limit 6""",
+        ),
+        (
+            "book",
+            """select id,title,author,0 from books
+            where instr(fold(title||' '||author),?) order by id desc limit 4""",
+        ),
+    ):
+        for key, title, hint, cat in db.execute(statement, (text,)):
+            items.append(
+                {"kind": kind, "id": key, "title": title, "hint": hint, "cat": cat}
+            )
+    return {"items": items}
