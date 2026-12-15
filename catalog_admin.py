@@ -38,12 +38,14 @@ def locations(db):
     return {
         "sections": [
             dict(row)
-            for row in db.execute("select id,name,layout from categories order by id")
+            for row in db.execute(
+                "select id,name,layout,exists(select 1 from section_icons i where i.id=categories.id) has_icon from categories order by id"
+            )
         ],
         "folders": [
             dict(row)
             for row in db.execute(
-                """select id,section,max(0,parent) parent,name
+                """select id,section,max(0,parent) parent,name,exists(select 1 from folder_icons i where i.id=music_dirs.id) has_icon
             from music_dirs where section>0 order by fold(name),id"""
             )
         ],
@@ -93,6 +95,8 @@ def relocate(db, ids, section, folder, source=None, *, limit=500):
             abort(404, "Файл не найден")
         if source and (row["cat"], row["music_dir"] or 0) != source:
             abort(409, "Файл уже перемещён. Обновите список.")
+        if row["cat"] == section:
+            continue
         if layout == "games" and row["ext"] != "jar":
             abort(400, "В раздел игр можно перенести только JAR")
         db.execute(
@@ -311,8 +315,148 @@ def screenshot(key):
     return {"url": f"/image/{pic}"}, 201
 
 
-def decode_image(upload):
+def decode_image(upload, *, icon=False):
     try:
-        return cms.photo(upload.read(4 * 1024**2 + 1))
+        return cms.photo(upload.read(4 * 1024**2 + 1), icon=icon)
     except (OSError, ValueError):
         abort(400, "Проверьте формат и размер изображения")
+
+
+def payload(*fields):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not data or data.keys() - set(fields):
+        abort(400, "Проверьте поля JSON")
+    return data
+
+
+def get_folder(key):
+    row = g.db.execute(
+        "select id,section,max(0,parent) parent,name,path from music_dirs where id=? and section>0",
+        (number(key),),
+    ).fetchone()
+    if not row:
+        abort(404, "Папка не найдена")
+    return dict(row)
+
+
+@api.post("/folders")
+@api.patch("/folders/<int:key>")
+def write_folder(key=None):
+    g.db.execute("begin immediate")
+    if key is None:
+        data = payload("name", "section", "parent")
+        section = number(data.get("section"))
+        node = None
+    else:
+        data = payload("name", "parent")
+        node = get_folder(key)
+        section = node["section"]
+    parent = number(data.get("parent", node["parent"] if node else 0), root=True)
+    target = directories.directory(g.db, parent, section)
+    key = directories.save_folder(
+        g.db, section, target, data.get("name", node["name"] if node else None), node
+    )
+    if section == 4:
+        g.db.execute("update categories set layout='music' where id=4")
+    return get_folder(key), 200 if node else 201
+
+
+@api.delete("/folders/<int:key>")
+def delete_folder(key):
+    g.db.execute("begin immediate")
+    directories.remove(g.db, get_folder(key))
+    return "", 204
+
+
+@api.post("/move")
+def move():
+    data = payload("section", "source", "target", "files", "folders")
+    section = number(data.get("section"))
+    source = number(data.get("source"), root=True)
+    target = number(data.get("target"), root=True)
+    files, folders = data.get("files", []), data.get("folders", [])
+    if (
+        not isinstance(files, list)
+        or not isinstance(folders, list)
+        or not 1 <= len(files) + len(folders) <= 500
+        or source == target
+    ):
+        abort(400, "Выберите от 1 до 500 элементов и другую папку")
+    ids = {number(i) for i in folders}
+    g.db.execute("begin immediate")
+    directories.directory(g.db, source, section)
+    dest = directories.directory(g.db, target, section)
+    directories.move_folders(g.db, section, source, dest, ids)
+    count = (
+        relocate(g.db, files, section, target, (section, source))["moved"]
+        if files
+        else 0
+    )
+    if section == 4:
+        g.db.execute("update categories set layout='music' where id=4")
+    return {"folders": len(ids), "files": count}
+
+
+@api.route(
+    "/folders/<int:key>/icon", defaults={"folder": True}, methods=["PUT", "DELETE"]
+)
+@api.route(
+    "/sections/<int:key>/icon", defaults={"folder": False}, methods=["PUT", "DELETE"]
+)
+def icon(key, folder):
+    table = "folder_icons" if folder else "section_icons"
+    if request.method == "PUT":
+        image = request.files.get("image")
+        if not image:
+            abort(400, "Добавьте файл в поле image")
+        data = decode_image(image, icon=True)
+    g.db.execute("begin immediate")
+    if folder:
+        get_folder(key)
+    else:
+        directories.name_for(g.db, number(key))
+    if request.method == "DELETE":
+        g.db.execute(f"delete from {table} where id=?", (key,))
+        return "", 204
+    g.db.execute(f"insert or replace into {table}(id,data) values(?,?)", (key, data))
+    return {"url": f"/catalog-icon/{'folders' if folder else 'sections'}/{key}.png"}
+
+
+@api.post("/sections")
+@api.patch("/sections/<int:key>")
+def save_section(key=None):
+    name = payload("name").get("name")
+    if (
+        not isinstance(name, str)
+        or not 1 <= len(name.strip()) <= 32
+        or re.search(r"[\x00-\x1f]", name)
+    ):
+        abort(400, "Укажите название до 32 символов")
+    name = name.strip()
+    g.db.execute("begin immediate")
+    if g.db.execute(
+        "select 1 from categories where name=? and id!=?", (name, key or 0)
+    ).fetchone():
+        abort(409, "Название занято")
+    if key is None:
+        key = g.db.execute("insert into categories(name) values(?)", (name,)).lastrowid
+        return {"id": key, "name": name}, 201
+    directories.name_for(g.db, number(key))
+    g.db.execute("update categories set name=? where id=?", (name, key))
+    return {"id": key, "name": name}
+
+
+@api.delete("/sections/<int:key>")
+def delete_section(key):
+    g.db.execute("begin immediate")
+    directories.name_for(g.db, number(key))
+    if (
+        key <= 8
+        or g.db.execute(
+            "select 1 from files where cat=? union all select 1 from music_dirs where section=? union all select 1 from subcategories where cat=? limit 1",
+            (key, key, key),
+        ).fetchone()
+    ):
+        abort(409, "Можно удалить только пустой пользовательский раздел")
+    g.db.execute("delete from categories where id=?", (key,))
+    return "", 204

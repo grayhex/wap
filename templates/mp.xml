@@ -13,14 +13,25 @@ body{margin:0;color:#{{text}};background:#{{bg}};font:{{font}} sans-serif}
 p,div,form{padding:1px 4px;margin:0}a{color:#{{link}};text-decoration:none}a:focus,a:active{color:white;background:#{{bar}}}
 div{line-height:1.35}.logo img{width:{{"auto" if custom_logo else "290px"}};max-width:100%;height:auto;vertical-align:middle}.foot{text-align:center}.software{overflow-wrap:anywhere}.software p{padding:3px}.build{border-bottom:1px dotted #{{line}};padding:4px}.badge{display:inline-block;max-width:95%;overflow-wrap:anywhere;background:#{{bar}};color:white;padding:1px 3px;line-height:1.7}.software .jar-download{margin-top:5px;border-top:1px solid #{{line}};padding:6px 0 2px}.spec{background:#426477}.screen{background:#326843}span{color:#{{muted}}}img{border:0;vertical-align:middle}input{font-size:small;max-width:95%}
 .bar{background:#{{bar}}{% if graphics %} url(/static/{{'club' if g.skin=='red' else g.skin}}.png?r=2) repeat-x;padding-left:5px{% endif %};color:white;padding-top:0;padding-bottom:0;line-height:23px;font-size:small;font-weight:bold}
-.sub{background:#{{bar}}{% if graphics %} url(/static/{{'cherry' if g.skin=='red' else g.skin}}.png?r=2) repeat-x{% endif %};text-align:center;color:white;padding:2px;border-top:2px solid #{{bg}};border-bottom:2px solid #{{bg}}}
-.logo{background:transparent;text-align:center;padding:4px;font-weight:bold}{% if g.skin=="dark" %}a{text-decoration:underline}.sub a{text-decoration:none}a:focus,a:active{color:#111;background:white}{% endif %}.sub a{color:white}
+.bottom{background:#{{bar}}{% if graphics %} url(/static/{{'cherry' if g.skin=='red' else g.skin}}.png?r=2) repeat-x{% endif %};text-align:center;color:white;padding:2px;border-top:2px solid #{{bg}};border-bottom:2px solid #{{bg}}}
+.logo{background:transparent;text-align:center;padding:4px;font-weight:bold}{% if g.skin=="dark" %}a{text-decoration:underline}.sub a{text-decoration:none}a:focus,a:active{color:#111;background:white}{% endif %}.bottom a{color:white}
+p.sub{font-weight:bold;text-align:left;background:#{{tint}};color:#{{bar if g.skin!='dark' else 'c3e4ff'}};border-top:1px solid #{{line}};border-bottom:1px solid #{{line}};padding:2px 4px}
+p.sub a{color:#{{bar if g.skin!='dark' else 'c3e4ff'}}}
+
+.line span,.sub span{font-weight:normal;font-size:smaller}
+{% if home %}.scene{padding:0{% if graphics %};background:url(/static/scene-{{g.skin}}.png) no-repeat right bottom{% endif %}}
+.featured a{font-weight:bold;color:#{{{'red':'aa2042','blue':'006a90','green':'46720c','gray':'374150','dark':'ffce80'}[g.skin]}}}
+.headline{padding:3px 4px}.line img,.sub img{margin-right:1px}
+{% if g.skin=='gray' %}.line{border-bottom:1px solid #edeff1}.sub{font-size:small}
+{% elif g.skin in ('blue','green') %}p.sub{background:#{{bar}}{% if graphics %} url(/static/{{g.skin}}.png?r=2) repeat-x{% endif %};color:white;border:0}p.sub a{color:white}p.sub span{color:#eef9ff}
+{% endif %}{% endif %}
 .portrait{background:#{{tint}};padding:3px}.portrait img{float:left;margin-right:4px}.picture{text-align:center;background:#{{tint}};padding:3px 0}.line{border-bottom:1px dotted #{{line}}}
-.quick{background:#{{tint}};text-align:center;line-height:15px;padding:2px 0}
+.quick{background:#{{tint}};text-align:center;line-height:1.25;padding:2px 0}
 .sky{background:#{{tint}}{% if graphics and g.skin=='red' %} url(/static/mist.png) repeat-x{% endif %};border-bottom:1px solid #{{line}};padding:2px 0}
 .club{padding:3px 0{% if graphics and g.skin=='red' %};background:#{{bg}} url(/static/corner.png) no-repeat right top{% endif %}}
 {% if game_cat or game_rows or media_rows or software or topics or tracks or track %}.gc-row{clear:both;overflow:hidden;padding:4px;word-wrap:break-word}.gc-preview{float:left;margin:1px 6px 1px 0}.gc-row span{color:#{{muted}}}.gc-row img,.sub img,.software img{vertical-align:middle}.gc-meta{background:#{{tint}};border-bottom:1px solid #{{line}}}.software .gc-desc{padding:4px;line-height:1.35}.software .gc-download{background:#256c42;color:#fff}{% endif %}
 .theme-cover img{max-width:96%;height:auto}.theme-cover small{color:#{{muted}}}.theme-placeholder img{margin:4px 0}.song{word-wrap:break-word}.song .good{color:#{{'91eea1' if g.skin=='dark' else '16702e'}}}.song .bad{color:#{{'ffaeae' if g.skin=='dark' else 'ac2837'}}}
+p.sub a:focus,.featured a:focus{background:#{{bar}};color:white;text-decoration:underline}
 </style></head>
 <body>
 {% if home %}{% include 'mp-home.xml' %}
@@ -46,11 +57,11 @@ div{line-height:1.35}.logo img{width:{{"auto" if custom_logo else "290px"}};max-
 {% if shelf and loop.index==shelf_start %}<p class="sub">Книги</p>{% endif %}
 {% if topics is defined or (game_rows and href in game_rows) or (media_rows and href in media_rows) %}
 {% include 'catalog-row.html' %}
-{% else %}<div class="line">{% if graphics and request.path=='/books' and not alphabet %}<img src="/static/reader.png" alt=""/> {% elif graphics and icons and loop.index<=icons|length %}<img src="/static/i{{icons[loop.index0]}}.png?r=2" alt=""/> {% elif graphics and thumbs and href in thumbs %}<img src="{{thumbs[href]}}" width="32" {% if fixed is sameas true or href in fixed %}height="32"{% endif %} alt=""/> {% else %}· {% endif %}<a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{{label|xmltext}}</a></div>
+{% else %}<div class="line">{% if graphics and custom_icons and href in custom_icons %}<img src="{{custom_icons[href]}}" alt=""/> {% elif graphics and request.path=='/books'  and not alphabet %}<img src="/static/reader.png" alt=""/> {% elif graphics and icons and loop.index<=icons|length %}<img src="/static/i{{icons[loop.index0]}}.png?r=3" alt=""/> {% elif graphics and thumbs and href in thumbs %}<img src="{{thumbs[href]}}" width="32" {% if fixed is sameas true or href in fixed %}height="32"{% endif %} alt=""/> {% else %}· {% endif %}<a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{{label|xmltext}}</a></div>
 {% endif %}
 {% endfor %}
 {% endif %}
-<p class="sub">{% if not home and not catalog_nav %}<a href="{{back}}">« Назад</a> · <a accesskey="0" href="{{u()}}">Главная</a> · {% endif %}{% if g.user %}<a href="{{u('/account')}}">Кабинет</a> · <a href="{{u('/mail')}}">Письма +{{g.unread}}</a>{% if not home %}{% if g.chat %} | <a class="chat-count" href="{{u('/chat')}}">Чат +{{g.new_chat}} · {{g.chat.name|xmltext}}</a>{% endif %}{% endif %}{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}</p>
+<p class="bottom">{% if not home and not catalog_nav %}<a href="{{back}}">« Назад</a> · <a accesskey="0" href="{{u()}}">Главная</a> · {% endif %}{% if g.user %}<a href="{{u('/account')}}">Кабинет</a> · <a href="{{u('/mail')}}">Письма +{{g.unread}}</a>{% if not home %}{% if g.chat %} | <a class="chat-count" href="{{u('/chat')}}">Чат +{{g.new_chat}} · {{g.chat.name|xmltext}}</a>{% endif %}{% endif %}{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}</p>
 {% if g.user %}<form action="{{u('/logout')}}" method="post"><p><input type="hidden" name="csrf" value="{{g.csrf}}"/><input type="submit" value="Выход"/></p></form>{% endif %}
 <p class="quick"><a href="{{u('/online')}}">{{online}}</a></p>
 {% include 'foot.html' %}</body></html>

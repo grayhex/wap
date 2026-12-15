@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" class="{{'cms' if admin_panel else g.skin}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}{% if not home %} — GPRS club{% endif %}</title>
-<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=15"><script src="/static/main.js?r=11" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css?r=17"><script defer src="/static/move-files.js?r=1"></script><script defer src="/static/cms.js?r=16"></script><script defer src="/static/workspace.js?r=1"></script>{% endif %}</head>
+<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=15"><script src="/static/main.js?r=11" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css?r=17"><script defer src="/static/move-files.js?r=2"></script><script defer src="/static/cms.js?r=17"></script><script defer src="/static/workspace.js?r=1"></script>{% endif %}</head>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{g.csrf}}">{% endmacro %}
 {% macro logout() %}<form action="{{u('/logout')}}" method="post">{{csrf()}}<button>Выйти</button></form>{% endmacro %}
 {% macro thumb(f) %}
@@ -25,8 +25,8 @@
 </nav>
 </header>
 <main>
-{% macro entry(id,href,name,count=none) %}
-<a class="entry" href="{{href}}"><i aria-hidden="true" class="i{{id}}"></i>{{name}}{% if count!=none %} <small>[{{count}}]</small>{% endif %}</a>
+{% macro entry(id,href,name,count=none,custom=false) %}
+<a class="entry" href="{{href}}">{% if custom %}<img class="rowicon" src="{{asset('/catalog-icon/sections/'~id~'.png')}}" alt="">{% else %}<i aria-hidden="true" class="i{{id}}"></i>{% endif %}{{name}}{% if count!=none %} <small>[{{count}}]</small>{% endif %}</a>
 {% endmacro %}
 {% if home %}
 {% include 'front.html' %}
@@ -34,7 +34,7 @@
 <h2><i class="down" aria-hidden="true">↓</i><a href="{{u('/files')}}" title="БЕСПЛАТНЫЕ ЗАГРУЗКИ">ЗАГРУЗКИ [{{total}}]</a></h2>
 <div class="downloads">
 {% for c in cats %}
-{{entry(c.id if c.id<=8 else 28,u('/files',c=c.id),c.name,c.n)}}
+{{entry(c.id if c.has_icon or c.id<=8 else 28,u('/files',c=c.id),c.name,c.n,c.has_icon)}}
 {% endfor %}
 </div>
 <div class="shortcuts"><a href="{{u('/files',sort='new')}}">Новинки</a> | <a href="{{u('/files',sort='top')}}">Хиты</a> | <a href="{{u('/search')}}">Поиск</a></div>

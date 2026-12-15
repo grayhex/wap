@@ -66,7 +66,7 @@ def children(db, parent, section=4):
         f"""with recursive subtree(root,id) as (
         select id,id from music_dirs where parent=? and section=?
         union all select s.root,d.id from subtree s join music_dirs d on d.parent=s.id)
-        select d.id,d.name,count(*) n from subtree s join {table} f on f.music_dir=s.id {condition}
+        select d.id,d.name,exists(select 1 from folder_icons i where i.id=d.id) has_icon,count(*) n from subtree s join {table} f on f.music_dir=s.id {condition}
         join music_dirs d on d.id=s.root group by d.id
         order by fold(d.name)""",
         (parent or -section, section, section) if section else (parent, 0),
@@ -142,7 +142,7 @@ def contents(db, node, query, start, section=4):
         "dirs": [
             dict(r, icon=icon(r["name"], section))
             for r in db.execute(
-                "select id,section,name,max(0,parent) parent,path from music_dirs where section=? order by fold(name)",
+                "select id,section,name,max(0,parent) parent,path,exists(select 1 from folder_icons i where i.id=music_dirs.id) has_icon from music_dirs where section=? order by fold(name)",
                 (section,),
             )
         ],
@@ -166,45 +166,18 @@ def organize(db, section=4):
     node = directory(db, request.form.get("source", -1, int), section)
     parent = node["id"]
     action = request.form.get("action")
-    if action in ("rename", "delete") and not parent:
-        raise BadRequest("Корень изменить нельзя.")
     if action == "delete":
-        if db.execute(
-            "select 1 from music_dirs where parent=? union all select 1 from files where music_dir=? union all select 1 from books where music_dir=? limit 1",
-            (parent, parent, parent),
-        ).fetchone():
-            raise BadRequest("Удалить можно только пустую папку.")
-        db.execute("delete from music_dirs where id=?", (parent,))
+        remove(db, node)
         return {"ok": True, "parent": node["parent"]}
-    if action in ("create", "rename"):
-        container = parent if action == "create" else node["parent"]
-        name = request.form.get("name", "").strip()
-        if (
-            not name
-            or len(name) > 80
-            or len(parts_of(name)) != 1
-            or "/" in name
-            or "\\" in name
-        ):
-            raise BadRequest("Укажите одно название до 80 символов без разделителей.")
-        name = parts_of(name)[0]
-        if db.execute(
-            "select 1 from music_dirs where parent=? and name=?",
-            (container or -section, name),
-        ).fetchone():
-            raise BadRequest("Такая папка уже есть.")
-        if action == "rename":
-            db.execute("update music_dirs set name=? where id=?", (name, parent))
-            rebuild_paths(db, section)
-            return {"ok": True}
-        db.execute(
-            "insert into music_dirs(section,parent,name,path) values(?,?,?,?)",
-            (
-                section,
-                parent or -section,
-                name,
-                (node["path"] + " / " if parent else "") + name,
-            ),
+    if action == "create":
+        save_folder(db, section, node, request.form.get("name"))
+    elif action == "rename":
+        save_folder(
+            db,
+            section,
+            directory(db, node["parent"], section),
+            request.form.get("name"),
+            node,
         )
     elif action == "move":
         target = directory(db, request.form.get("target", -1, int), section)
@@ -227,27 +200,7 @@ def organize(db, section=4):
         all_files = request.form.get("all") == "1"
         if not (dirs or files or all_files):
             raise BadRequest("Выберите папки или файлы.")
-        ancestor = target
-        while ancestor["id"]:
-            if ancestor["id"] in dirs:
-                raise BadRequest("Нельзя переместить папку в себя или в её подпапку.")
-            ancestor = directory(db, ancestor["parent"], section)
-        for i in dirs:
-            child = directory(db, i, section)
-            if child["parent"] != parent:
-                raise BadRequest("Состав папки изменился. Обновите список.")
-            if db.execute(
-                "select 1 from music_dirs where parent=? and name=?",
-                (dest or -section, child["name"]),
-            ).fetchone():
-                raise BadRequest(
-                    "В месте назначения уже есть папка «" + child["name"] + "»."
-                )
-            db.execute(
-                "update music_dirs set parent=? where id=?", (dest or -section, i)
-            )
-        if dirs:
-            rebuild_paths(db, section)
+        move_folders(db, section, parent, target, dirs)
         if section:
             move = "update files set music_dir=? where cat=? and music_dir is ?"
             args = (dest or None, section, parent or None)
@@ -278,3 +231,75 @@ def icon(name, section):
     if section == 6 and labels.screen(name):
         return "screen"
     return labels.ICONS.get(name, sections.icon(name, "folder"))
+
+
+def remove(db, node):
+    key = node["id"]
+    if not key:
+        raise BadRequest("Корень изменить нельзя.")
+    if db.execute(
+        "select 1 from music_dirs where parent=? union all select 1 from files where music_dir=? union all select 1 from books where music_dir=? limit 1",
+        (key, key, key),
+    ).fetchone():
+        raise BadRequest("Удалить можно только пустую папку.")
+    db.execute("delete from music_dirs where id=?", (key,))
+
+
+def check_parent(db, section, target, dirs):
+    ancestor = target
+    while ancestor["id"]:
+        if ancestor["id"] in dirs:
+            raise BadRequest("Нельзя переместить папку в себя или в её подпапку.")
+        ancestor = directory(db, ancestor["parent"], section)
+
+
+def save_folder(db, section, target, name, node=None):
+    if (
+        not isinstance(name, str)
+        or not 1 <= len(name.strip()) <= 80
+        or "/" in name
+        or "\\" in name
+    ):
+        raise BadRequest("Укажите одно название до 80 символов без разделителей.")
+    name = parts_of(name)[0]
+    parent = target["id"] or -section
+    key = node["id"] if node else 0
+    if node:
+        if not key:
+            raise BadRequest("Корень изменить нельзя.")
+        check_parent(db, section, target, {key})
+    if db.execute(
+        "select 1 from music_dirs where parent=? and name=? and id!=?",
+        (parent, name, key),
+    ).fetchone():
+        raise BadRequest("Такая папка уже есть.")
+    if node:
+        db.execute(
+            "update music_dirs set parent=?,name=? where id=?", (parent, name, key)
+        )
+        rebuild_paths(db, section)
+        return key
+    path = target["path"] + " / " + name if target["id"] else name
+    return db.execute(
+        "insert into music_dirs(section,parent,name,path) values(?,?,?,?)",
+        (section, parent, name, path),
+    ).lastrowid
+
+
+def move_folders(db, section, parent, target, dirs):
+    dest = target["id"]
+    check_parent(db, section, target, dirs)
+    for i in dirs:
+        child = directory(db, i, section)
+        if child["parent"] != parent:
+            raise BadRequest("Состав папки изменился. Обновите список.")
+        if db.execute(
+            "select 1 from music_dirs where parent=? and name=?",
+            (dest or -section, child["name"]),
+        ).fetchone():
+            raise BadRequest(
+                "В месте назначения уже есть папка «" + child["name"] + "»."
+            )
+        db.execute("update music_dirs set parent=? where id=?", (dest or -section, i))
+    if dirs:
+        rebuild_paths(db, section)
