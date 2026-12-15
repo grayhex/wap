@@ -31,6 +31,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 import books
 import branding
+import catalog_admin
 import chat
 import cms
 import directories
@@ -71,6 +72,7 @@ SKINS = {
     "dark": "Ночь",
 }
 app = Flask(__name__)
+app.register_blueprint(catalog_admin.api)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_for=1)
 app.config.update(
     SECRET_KEY=os.getenv("SECRET_KEY") or secrets.token_hex(32),
@@ -206,6 +208,11 @@ def init():
         if db.execute("pragma user_version").fetchone()[0] < 19:
             directories.migrate(db)
             db.execute("pragma user_version=19")
+        if db.execute("pragma user_version").fetchone()[0] < 20:
+            db.execute(
+                "alter table files add column developer text not null default ''"
+            )
+            db.execute("pragma user_version=20")
         feeds.export(db)
 
 
@@ -340,6 +347,11 @@ def ticket(uid, kind, delay):
 @app.before_request
 def before():
     if request.endpoint == "static":
+        return
+    if request.blueprint == catalog_admin.api.name:
+        catalog_admin.authorize()
+        request.max_content_length = 5 * 1024**2
+        g.db = connect()
         return
     g.db = connect()
     ua = request.user_agent.string.lower()
@@ -484,7 +496,8 @@ def before():
 @app.after_request
 def after(r):
     if hasattr(g, "db") and r.status_code < 400:
-        metrics.record(r)
+        if request.blueprint != catalog_admin.api.name:
+            metrics.record(r)
         g.db.commit()
     if r.status_code < 400 and g.get("removed"):
         # Recheck under the writer lock in case a concurrent import restored this hash.
@@ -556,9 +569,12 @@ def close(err):
 
 @app.errorhandler(HTTPException)
 def error(e):
+    if request.blueprint == catalog_admin.api.name:
+        return {"error": e.description}, e.code
     if request.endpoint == "admin" and (
         "music" in request.args
         or "library" in request.args
+        or "move_files" in request.args
         or request.accept_mimetypes.best == "application/json"
     ):
         return {
@@ -613,10 +629,30 @@ app.jinja_env.globals.update(
 
 def page(title, rows=(), note="", form=None, **data):
     data["online"] = cms.online(g.db)
-    if request.endpoint in ("files", "folders"):
-        data["scope"] = one(
+    if request.endpoint in ("files", "folders", "search"):
+        scope = one(
             "select id,name from categories where id=?", request.args.get("c", 0, int)
         )
+        root = url("/files", c=scope["id"]) if scope else url("/files")
+        up = data.get("back") or (root if scope else url())
+        section_root = (
+            request.endpoint == "files"
+            and scope
+            and set(request.args)
+            <= {"c", "v", "view", "skin", "p", "s", "lite", "font"}
+        )
+        if section_root:
+            up = url("/files")
+        data["catalog_nav"] = [
+            ("Вверх" if request.args.get("folder", 0, int) else "Назад", up)
+        ]
+        if root != up and request.endpoint != "search" and not section_root:
+            data["catalog_nav"].append(("В раздел", root))
+        data["catalog_nav"].append(("Главная", url()))
+        if request.endpoint != "search":
+            data["catalog_nav"].append(
+                ("Поиск", url("/search", c=scope["id"]) if scope else url("/search"))
+            )
 
     data["custom_logo"] = bool(one("select 1 from settings where key='logo_h'"))
     if (
@@ -624,9 +660,7 @@ def page(title, rows=(), note="", form=None, **data):
         and (entry := data.get("software"))
         and entry["music_dir"]
     ):
-        data["music_back"] = data["back"] = url(
-            "/files", c=entry["cat"], folder=entry["music_dir"]
-        )
+        data["back"] = url("/files", c=entry["cat"], folder=entry["music_dir"])
     if g.v != "w":
         data.setdefault("back", back_link())
         if g.v == "x" and request.endpoint == "detail":
@@ -936,10 +970,14 @@ def back_link():
 GAME_SCREENS = "group_concat(distinct case when screen_source!='' then '≈'||size else nullif(size,'') end)"
 
 
-def game_tags(info, genre, raw):
+def game_tags(info, genre, raw, developer=""):
     facts = json.loads(raw) if raw else {}
     vendor = (info.split(" · ") + [""])[1]
-    names = facts.get("developers") or [facts.get("developer") or vendor]
+    names = (
+        [developer]
+        if developer
+        else facts.get("developers") or [facts.get("developer") or vendor]
+    )
     genres = [genre, *facts.get("genres", [])]
     return {
         "dev": {
@@ -972,7 +1010,6 @@ def games(cat):
         return page(
             cat["name"],
             more(rows, items, n, {"c": c}),
-            form=("Найти", [("q", "Название игры")], "/files"),
             game_cat=c,
             topics={
                 url("/files", c=c, genre=sections.slug(name)): sections.icon(
@@ -998,12 +1035,14 @@ def games(cat):
         params[facet] = key
         g.db.create_function(
             "has_tag",
-            3,
-            lambda info, genre, raw: key in game_tags(info, genre, raw)[facet],
+            4,
+            lambda info, genre, raw, developer: (
+                key in game_tags(info, genre, raw, developer)[facet]
+            ),
         )
-        having = "having has_tag(max(info),genre,max(facts))"
+        having = "having has_tag(max(info),genre,max(facts),max(developer))"
     items = sql(
-        f"""select min(id),title,count(*),max(case when preview then id end),genre,sum(downloads),{GAME_SCREENS},max(info),max(facts)
+        f"""select min(id),title,count(*),max(case when preview then id end),genre,sum(downloads),{GAME_SCREENS},max(info),max(facts),max(developer)
         from files left join game_info on game_info.file=files.id
         where ext='jar' and cat=? and (?='' or genre=?) and (?='' or matches(title||' '||original_name||' '||variant))
         group by genre,fold(title),publisher(info) {having}
@@ -1016,7 +1055,9 @@ def games(cat):
         offset(),
     ).fetchall()
     rows = [(f"{t} [{count}]", url("/f/" + str(i))) for i, t, count, *_ in items[:n]]
-    tags = {url("/f/" + str(r[0])): game_tags(r[7], r[4], r[8]) for r in items[:n]}
+    tags = {
+        url("/f/" + str(r[0])): game_tags(r[7], r[4], r[8], r[9]) for r in items[:n]
+    }
     heading = (
         next(iter(tags.values()))[facet][key] if key and tags else genre or cat["name"]
     )
@@ -1053,21 +1094,27 @@ def game_credit(versions):
     )
 
 
-def software(f, versions, body, back, photos=(), shot=0):
+def software(f, versions, body, back, photos=(), shot=0, *, game=False):
     credit = game_credit(versions)
     builds = []
     for v in versions[offset() : offset() + 12]:
         key = str(v["id"])
+        jar = v["ext"] == "jar"
         parts = v["info"].split(" · ")
         builds.append(
             {
-                "jar": asset("/d/" + key + ".jar"),
-                "jad": asset("/d/" + key + ".jad"),
+                "link": asset("/d/" + key + "." + v["ext"]),
+                "format": v["ext"].upper(),
+                "jad": asset("/d/" + key + ".jad") if jar else None,
                 "size": kb(v["bytes"]),
                 "screen": v["size"],
                 "estimated": bool(v["screen_source"]),
-                "variant": v["variant"] if len(versions) > 1 else "",
-                "tags": parts[2:],
+                "variant": v["variant"] if len(versions) > 1 or not jar else "",
+                "tags": parts[2:] if jar else [],
+                "platform": v["info"] if not jar else "",
+                "models": v["models"].split(";")
+                if not jar and v["size"] and v["models"]
+                else [],
                 "downloads": v["downloads"],
             }
         )
@@ -1080,6 +1127,17 @@ def software(f, versions, body, back, photos=(), shot=0):
             end = body.rfind(" ", 160, 241)
             body = body[: end if end > 0 else 240].rstrip() + "…"
         description_link = url(request.path, **options)
+    badges = game_tags(
+        f["info"] if f["ext"] == "jar" else "",
+        f["genre"],
+        credit["facts"] if credit else None,
+        f["developer"],
+    )
+    folder = (
+        directories.directory(g.db, f["music_dir"], f["cat"])
+        if f["music_dir"]
+        else None
+    )
     return page(
         f["title"],
         more([], versions[offset() :], 12, {}) + star_link("file", f["id"]),
@@ -1089,7 +1147,12 @@ def software(f, versions, body, back, photos=(), shot=0):
         downloaded=sum(v["downloads"] for v in versions),
         builds=builds,
         version_count=len(versions),
-        badges=game_tags(f["info"], f["genre"], credit["facts"] if credit else None),
+        badges=badges,
+        is_game=game,
+        software_folder=folder,
+        software_icon=directories.icon(folder["name"], f["cat"])
+        if folder
+        else "folder",
         description=body,
         description_link=description_link,
         expanded=expanded,
@@ -1127,6 +1190,7 @@ def game_detail(f):
             url("/files", c=f["cat"], genre=sections.slug(f["genre"])),
             images,
             pos,
+            game=True,
         )
     rows = []
     for v in versions:
@@ -1520,23 +1584,27 @@ def render_tool(kind, ext):
 @app.get("/search")
 def search():
     key = request.args.get("by")
+    c = request.args.get("c", 0, int)
+    scope = {"c": c} if c else {}
     if key in ("ext", "size"):
         column = {"ext": "ext", "size": "size"}[key]
         items = sql(
-            f"select distinct {column} from files where {column}!='' order by {column}"
+            f"select distinct {column} from files where {column}!='' and (?=0 or cat=?) order by {column}",
+            c,
+            c,
         ).fetchall()
         choices = [item[0] for item in items]
         if key == "ext" and "jar" in choices:
             choices.append("jad")
         n = 6 if g.v == "w" else 16
         rows = [
-            (v.upper() if key == "ext" else v, url("/files", **{key: v}))
+            (v.upper() if key == "ext" else v, url("/files", **scope, **{key: v}))
             for v in choices[offset() : offset() + n]
         ]
         return page(
             "Формат" if key == "ext" else "Экран",
-            more(rows, choices[offset() :], n, {"by": key})
-            + [("К поиску", url("/search"))],
+            more(rows, choices[offset() :], n, {"by": key, **scope}),
+            back=url("/search", **scope),
             picker=True,
         )
     return page(
@@ -1546,8 +1614,8 @@ def search():
         else "Поиск",
         [
             ("По телефону", url("/tools/phones")),
-            ("По формату", url("/search", by="ext")),
-            ("По экрану", url("/search", by="size")),
+            ("По формату", url("/search", by="ext", **scope)),
+            ("По экрану", url("/search", by="size", **scope)),
         ],
         form=("Найти", [("q", "Файл")], "/files"),
         search_cat=request.args.get("c", 0, int),
@@ -1625,7 +1693,8 @@ def tree_page(section, title):
         if folder
         else None
     )
-    dirs = directories.children(g.db, folder, section)
+    loose = section in (2, 3) and not folder and request.args.get("loose") == "1"
+    dirs = [] if loose else directories.children(g.db, folder, section)
     if books_mode:
         source = " from books where music_dir is ?"
         args = (folder or None,)
@@ -1643,6 +1712,8 @@ def tree_page(section, title):
         abort(404)
     if node:
         title = node["name"]
+    if loose:
+        title = "Без папки"
     total = direct + sum(d["n"] for d in dirs)
     n = 4 if g.v == "w" else 15
     start = offset()
@@ -1650,8 +1721,13 @@ def tree_page(section, title):
         (f"{d['name'][:42] if g.v == 'w' else d['name']} [{d['n']}]", location(d["id"]))
         for d in dirs[start : start + n]
     ]
+    # Legacy uploads at the root have a single entry alongside the folders.
+    unfiled = bool(direct and not node and not loose and section in (2, 3))
+    count_here = len(dirs) + (1 if unfiled else direct)
+    if unfiled and start <= len(dirs) < start + n:
+        links.append((f"Без папки [{direct}]", url("/files", c=section, loose=1)))
     tracks = {}
-    if len(links) < n:
+    if not unfiled and len(links) < n:
         for f in sql(
             "select "
             + columns
@@ -1676,18 +1752,19 @@ def tree_page(section, title):
         if books_mode
         else {"c": section, "folder": folder}
     )
-    more(links, range(max(0, len(dirs) + direct - start)), n, params)
+    if loose:
+        params["loose"] = 1
+    more(links, range(max(0, count_here - start)), n, params)
     back = (
-        location(max(0, node["parent"]))
+        url("/files", c=section)
+        if loose
+        else location(max(0, node["parent"]))
         if node
         else url("/books" if books_mode else "/files")
     )
-    if not node and section:
-        if section == 4:
-            links.append(("Все мелодии", url("/files", c=4, all=1)))
-        else:
-            links.append(("Обычный каталог", url("/files", c=section, browse=1)))
-    if g.v == "w":
+    if not node and section == 4:
+        links.append(("Все мелодии", url("/files", c=4, all=1)))
+    if books_mode and g.v == "w":
         links.append(("Вверх", back))
     return page(
         f"{title[:32] if g.v == 'w' else title} [{total}]",
@@ -1697,7 +1774,7 @@ def tree_page(section, title):
             location(d["id"]): directories.icon(d["name"], section)
             for d in dirs[start : start + n]
         },
-        music_back=back,
+        music_back=back if books_mode else None,
         back=back,
     )
 
@@ -1744,9 +1821,11 @@ def files():
         )
     if "c" in args:
         cat = need("select * from categories where id=?", args["c"])
+        if set(args) == {"c"} and "browse" in request.args:
+            return redirect(url("/files", c=cat["id"]), 302)
         if (
             set(args) == {"c"}
-            and not any(request.args.get(k) for k in ("dev", "tag", "browse"))
+            and not any(request.args.get(k) for k in ("dev", "tag"))
             and (
                 "folder" in request.args
                 or cat["layout"] == "music"
@@ -1762,11 +1841,9 @@ def files():
             and not request.args.get("genre")
         ):
             return tree_page(cat["id"], cat["name"])
-        if (
-            cat["layout"] == "games"
-            or request.args.get("dev")
-            or request.args.get("tag")
-        ) and not set(args).intersection(("ext", "letter", "size", "model")):
+        if cat["layout"] == "games" and not set(args).intersection(
+            ("ext", "letter", "size", "model")
+        ):
             return games(cat)
         if (
             (
@@ -1819,6 +1896,19 @@ def files():
             return redirect(url("/folders", c=cat["id"]), 302)
     cond = []
     vals = []
+    if (
+        "c" in args
+        and cat["layout"] != "games"
+        and (developer := request.args.get("dev", "")[:16])
+    ):
+        args["dev"] = developer
+        g.db.create_function(
+            "developer_key",
+            2,
+            lambda name, info: digest(
+                (name or (info.split(" · ") + [""])[1]).strip().casefold()
+            )[:16],
+        )
     if args.get("ext", "").lower() == "jad":
         args["ext"] = "jar"
     if args.get("ext", "").lower() == "otb":
@@ -1831,6 +1921,9 @@ def files():
             cond.append("genre=?")
             vals.append(sections.resolve(g.db, args["c"], v))
             args[k] = sections.slug(vals[-1])
+        elif k == "dev":
+            cond.append("developer_key(developer, info)=?")
+            vals.append(v)
         elif k == "letter":
             cond.append("initial(title)=?")
             vals.append(v.upper())
@@ -1905,8 +1998,6 @@ def files():
             if r["ext"] in ("jpg", "jpeg", "png", "gif", "wbmp", "3gp", "mp4")
         },
         catalog=True,
-        new_files=url("/files", **(args | {"sort": "new"})),
-        top_files=url("/files", **(args | {"sort": "top"})),
         folder_url=folder_url,
         logo_grid=bool(items) and all(f["size"] == "72x14" for f in items[:n]),
         cats=cats,
@@ -1935,7 +2026,10 @@ def detail(i):
         and one("select layout from categories where id=?", f["cat"])[0] == "games"
     ):
         return game_detail(f)
-    if f["ext"] == "jar" and g.v != "w":
+    if g.v != "w" and (
+        f["ext"] in ("jar", "sis", "sisx")
+        or (f["cat"] == 3 and f["ext"] in ("zip", "py"))
+    ):
         photos = [
             asset("/image/" + str(r[0]))
             for r in sql("select id from pictures where file=? order by id limit 8", i)
@@ -2987,6 +3081,27 @@ def admin():
             session["admin"] = True
             return jump("/admin")
         return page("Администрирование", form=("Войти", [("pw", "Пароль")], "/admin"))
+    if request.method == "GET" and "locations" in request.args:
+        return catalog_admin.locations(g.db)
+    if request.method == "POST" and "move_files" in request.args:
+        try:
+            ids = json.loads(request.form.get("files", "[]"))
+        except ValueError:
+            abort(400, "Проверьте выбор файлов")
+        source = None
+        if "source" in request.form:
+            source = (
+                request.form.get("section", type=int),
+                request.form.get("source", type=int),
+            )
+        sql("begin immediate")
+        return catalog_admin.relocate(
+            g.db,
+            ids,
+            request.form.get("target_section", type=int),
+            request.form.get("target_folder", type=int),
+            source,
+        )
     if "library" in request.args:
         section = request.args.get("section", 4, int)
         directories.name_for(g.db, section)
@@ -3311,6 +3426,11 @@ def admin():
                 replacement = request.form.get("replacement", "")
                 if len(replacement) > 70 or re.search(r"[\x00-\x1f]", replacement):
                     abort(400, "Проверьте текст замены")
+            if command == "move" and request.form.get("destination_folder") is not None:
+                c = request.form.get("cat", type=int)
+                target = request.form.get("destination_folder", type=int)
+                catalog_admin.relocate(g.db, ids, c, target, limit=None)
+                return redirect(url("/admin", fc=c, mf=target) + "#library", 303)
             for key in set(ids):
                 f = need("select * from files where id=?", key)
                 if command == "replace":
@@ -3343,13 +3463,17 @@ def admin():
                         key,
                     )
                 elif command in ("move", "edit"):
-                    c = request.form.get("cat", type=int)
+                    c = (
+                        f["cat"]
+                        if command == "edit" and request.form.get("stay")
+                        else request.form.get("cat", type=int)
+                    )
                     layout = need("select layout from categories where id=?", c)[0]
                     if layout == "games" and f["ext"] != "jar":
                         abort(400, "В раздел игр можно перенести только JAR")
                     size = f["size"]
                     if command == "edit":
-                        if f["ext"] == "jar":
+                        if f["ext"] in ("jar", "sis", "sisx", "zip", "py"):
                             size = (
                                 request.form.get("size", size)
                                 .strip()
@@ -3371,6 +3495,12 @@ def admin():
                             size,
                             key,
                         )
+                        if "developer" in request.form:
+                            sql(
+                                "update files set developer=? where id=?",
+                                request.form["developer"].strip()[:80],
+                                key,
+                            )
                         cms.images(g.db, "file", key)
                     sql(
                         "update files set cat=?,models=? where id=?",

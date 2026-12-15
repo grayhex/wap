@@ -1,0 +1,1 @@
+{% if catalog_nav %}<p class="quick catalog-nav">{% for label,href in catalog_nav %}<a href="{{href}}"{% if label=='Главная' %} accesskey="0"{% endif %}>{{label}}</a>{{' · ' if not loop.last}}{% endfor %}</p>{% endif %}

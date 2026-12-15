@@ -1,24 +1,24 @@
 <section id="library">
-<div class="dash-head"><h2>Папки загрузок</h2>
-<select id="library-section" aria-label="Раздел папок">
-{% set current_section=request.args.get('fc',0 if 'bq' in request.args else 4)|int %}
+<div class="dash-head"><h2>Файлы по папкам</h2>
+<a id="library-upload">Загрузить сюда</a></div>
+{% set current_section=request.args.get('fc',0 if 'bq' in request.args else 2)|int %}
+<div class="section-tabs" aria-label="Разделы загрузок">
+{% for c in cats %}<a href="/admin?fc={{c.id}}#library" {{'aria-current=page' if current_section==c.id}}>{{c.name}}</a>{% endfor %}
+<a href="/admin?fc=0#library" {{'aria-current=page' if not current_section}}>Библиотека</a></div>
+<select id="library-section" hidden aria-label="Раздел папок">
 {% for c in cats %}<option value="{{c.id}}" {{'selected' if current_section==c.id}}>{{c.name}}</option>{% endfor %}
 <option value="0" {{'selected' if not current_section}}>Библиотека</option></select>
-<a id="library-upload">Загрузить в папку</a></div>
-<div class="library-tools"><form id="new-folder">{{csrf()}}<input name="name" required maxlength="80" placeholder="Название папки" aria-label="Новая папка"><button>+ Создать</button></form>
-<form id="track-filter"><input type="search" name="q" maxlength="64" placeholder="Файлы в этой папке" aria-label="Найти файл"><button>Найти</button></form></div>
+<div class="library-tools">
+<details><summary>Новая папка</summary><form id="new-folder">{{csrf()}}<input name="name" required maxlength="80" placeholder="Название папки" aria-label="Новая папка"><button>Создать</button></form></details>
+<form id="track-filter"><input type="search" name="q" maxlength="64" placeholder="Поиск в папке" aria-label="Найти файл"><button class="sub">Найти</button></form></div>
 <div class="location"><div id="crumbs"></div><a href="#library" id="rename-folder" hidden>Переименовать</a><a href="#library" id="delete-folder" hidden>Удалить пустую</a></div>
 <div class="view-switch" aria-label="Вид папки"><button type="button" data-view="tree">Дерево</button><button type="button" data-view="list">Список</button><button type="button" data-view="grid">Плитки</button></div>
 <div class="explorer">
 <div id="branches" aria-label="Дерево каталогов"></div>
 <div class="pane">
-<div class="library-tools"><label><input id="select-dirs" type="checkbox">Папки</label><label><input id="select-files" type="checkbox">Файлы страницы</label><label><input id="select-all-files" type="checkbox">Все файлы <span id="file-total"></span></label></div>
+<div class="library-tools"><label><input id="select-dirs" type="checkbox">Все папки</label><label><input id="select-files" type="checkbox">Все на странице</label><label><input id="select-all-files" type="checkbox">Все файлы в папке <span id="file-total"></span></label></div>
 <div id="tracks"></div><div class="library-tools" id="track-pages"></div>
 </div></div>
 <div class="library-tools transfer"><strong id="selection"></strong><button id="move" disabled>Перенести…</button><a id="library-manager">Редактировать файлы →</a></div>
 <p role="status" id="library-status"></p>
-<dialog id="music-destination"><h3>Куда перенести?</h3><p id="move-summary"></p>
-<input type="search" placeholder="Фильтр по пути" aria-label="Фильтр по пути"><select size="10" aria-label="Папка назначения"></select>
-<div class="library-tools"><button id="confirm-move">Перенести сюда</button><button id="cancel-move">Отмена</button></div>
-<p role="alert"></p></dialog>
 </section>

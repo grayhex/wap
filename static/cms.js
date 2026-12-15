@@ -291,7 +291,6 @@ if(commands){
   const form=commands.form, all=form.elements.all_filtered;
   function updateBatch(){
     const rename=commands.value==="replace";
-    document.querySelector("#destination").hidden=commands.value!=="move";
     document.querySelector("#replacements").hidden=!rename;
     form.elements.find.required=rename;
     form.elements.subgroup.hidden=commands.value!=="classify";
@@ -310,11 +309,29 @@ if(commands){
     const checked=document.querySelectorAll('[form="batch"]:checked').length;
     const target=all?.checked?all.parentNode.textContent.trim():"Выбрано файлов — "+checked;
     if(!all?.checked&&!checked){event.preventDefault();return alert("Отметьте файлы");}
+    if(commands.value==="move" && all?.checked){
+      event.preventDefault();
+      window.chooseFileDestination({
+        label:target,save:(section,folder)=>{
+          form.elements.cat.value=section;
+          form.elements.destination_folder.value=folder;
+          HTMLFormElement.prototype.submit.call(form);
+        }
+      });
+      return;
+    }
+    if(commands.value==="move"){
+      event.preventDefault();
+      const ids = [...document.querySelectorAll('[form="batch"]:checked')].map(box=>Number(box.value));
+      window.chooseFileDestination({
+        ids,label:target,onMoved:()=>location.reload()
+      });
+      return;
+    }
     if(commands.value==="replace"||all?.checked){
       const what=commands.value==="replace"?
         'Заменить «'+form.elements.find.value+'» на «'+form.elements.replacement.value+'»':
-        commands.value==='classify'?'Назначить «'+form.elements.subgroup.value+'»':
-        'Перенести в «'+form.elements.cat.selectedOptions[0].textContent+'»';
+        'Назначить «'+form.elements.subgroup.value+'»';
       if(!confirm(target+"\n"+what+"?"))event.preventDefault();
     }
   });
@@ -473,7 +490,6 @@ if(music){
     if(folder)folder.disabled=true;
   });
   const section=el("library-section"), api=()=>"/admin?v=h&library=1&section="+section.value, create=el("new-folder"), filter=el("track-filter");
-  const modal=el("music-destination"), picker=modal.querySelector("select"), pathFilter=modal.querySelector("input");
   const dirs=el("select-dirs"), files=el("select-files"), all=el("select-all-files");
   let source=Number(new URLSearchParams(location.search).get("mf"))||0, start=0, query="", data, requestId=0;
   let folders=[], tracks=[], index, children;
@@ -546,6 +562,15 @@ if(music){
       icon.loading="lazy";
     }
     if(!isDir && item.ext){
+      const move = document.createElement("button");
+      move.type="button";
+      move.className="sub move-row";
+      move.textContent="Перенести…";
+      move.onclick=()=>window.chooseFileDestination({
+        ids:[item.id],label:item.title,section:Number(section.value),folder:source,
+        onMoved:()=>load(source,0,query,"Файл перенесён.")
+      });
+      size.append(move);
       const edit=document.createElement("a");
       edit.href="/admin?fc="+section.value+"&file_id="+item.id+"&edit=1#manager";
       edit.textContent="Изменить";
@@ -569,7 +594,7 @@ if(music){
       crumbs.prepend(link(d.name,()=>visit(id)));
       if(id)crumbs.prepend(" / ");
     }
-    el("rename-folder").hidden=!source;
+      el("rename-folder").hidden=!source;
     el("delete-folder").hidden=!source||query!==""||!!children.get(source)||!!data.total;
     tree();
     el("tracks").replaceChildren();
@@ -598,53 +623,50 @@ if(music){
     }catch(e){el("library-status").textContent="Не удалось открыть папку. "+e.message;}
   }
   async function update(params){
-    const target=modal.open?modal.querySelector("[role=alert]"):el("library-status");
-    try{
-      const response=await fetch(api(),{method:"POST",body:new URLSearchParams({...params,source,csrf:create.elements.csrf.value})});
-      const answer=await response.json();
-      if(!response.ok)throw Error(answer.error);
-      modal.close();create.reset();filter.reset();
-      const messages={move:"Перенос завершён.",create:"Папка создана.",rename:"Название изменено.",delete:"Пустая папка удалена."};
-      await load(answer.parent??source,0,"",messages[params.action]);
-    }catch(e){target.textContent=e.message;}
+    const response=await fetch(api(),{method:"POST",body:new URLSearchParams({...params,source,csrf:create.elements.csrf.value})});
+    const answer=await response.json();
+    if(!response.ok)throw Error(answer.error);
+    create.reset();filter.reset();
+    const messages={move:"Перенос завершён.",create:"Папка создана.",rename:"Название изменено.",delete:"Пустая папка удалена."};
+    await load(answer.parent??source,0,"",messages[params.action]);
+  }
+  function change(params){
+    update(params).catch(error=>el("library-status").textContent=error.message);
   }
   el("rename-folder").onclick=e=>{
     e.preventDefault();
     const name=prompt("Новое название папки",data.current.name);
-    if(name&&name!==data.current.name)update({action:"rename",name});
+    if(name&&name!==data.current.name)change({action:"rename",name});
   };
   el("delete-folder").onclick=e=>{
     e.preventDefault();
-    if(confirm("Удалить пустую папку «"+data.current.name+"»?"))update({action:"delete"});
+    if(confirm("Удалить пустую папку «"+data.current.name+"»?"))change({action:"delete"});
   };
-  create.onsubmit=e=>{e.preventDefault();update({action:"create",name:create.elements.name.value});};
+  create.onsubmit=e=>{e.preventDefault();change({action:"create",name:create.elements.name.value});};
   filter.onsubmit=e=>{e.preventDefault();load(source,0,filter.elements.q.value.trim());};
   dirs.onchange=()=>{for(const c of folders)c.checked=dirs.checked;selected();};
   files.onchange=()=>{for(const c of tracks)c.checked=files.checked;selected();};
   all.onchange=()=>{for(const c of tracks)c.checked=c.disabled=all.checked;selected();};
   const ids=list=>list.filter(c=>c.checked).map(c=>Number(c.value));
   el("move").onclick=()=>{
-    modal.querySelector("[role=alert]").textContent="";
-    el("move-summary").textContent=el("selection").textContent+" из «"+(data.current.path||index.get(0).name)+"»";
-    const excluded=new Set(ids(folders));
-    const choices=[];
-    function walk(id){
-      if(excluded.has(id))return;
-      if(id!==source)choices.push(index.get(id));
-      for(const d of children.get(id)||[])walk(d.id);
+    const picked = ids(folders), files = ids(tracks), category = Number(section.value);
+    const options = {ids:files,section:category,folder:source,label:el("selection").textContent};
+    if(category && !picked.length && !all.checked){
+      options.onMoved=()=>load(source,0,query,"Файлы перенесены.");
+    } else {
+      const excluded = new Set(picked);
+      const allowed = d=>{
+        for(let node=d.id;node;node=index.get(node).parent)if(excluded.has(node))return false;
+        return true;
+      };
+      options.catalog={sections:[{id:category,name:index.get(0).name}],folders:data.dirs.filter(allowed)};
+      options.save=(_category, folder)=>update({
+        action:"move",dirs:JSON.stringify(picked),files:JSON.stringify(files),
+        target:folder,all:all.checked?"1":"0",q:query
+      });
     }
-    walk(0);
-    pathFilter.value="";
-    pathFilter.oninput=()=>{
-      const q=pathFilter.value.toLowerCase();
-      picker.replaceChildren(...choices.filter(d=>d.path.toLowerCase().includes(q)).map(d=>new Option(d.path,d.id)));
-      picker.selectedIndex=-1;el("confirm-move").disabled=true;
-    };
-    pathFilter.oninput();modal.showModal();
+    window.chooseFileDestination(options);
   };
-  picker.onchange=()=>{el("confirm-move").disabled=picker.selectedIndex<0;};
-  el("cancel-move").onclick=()=>modal.close();
-  el("confirm-move").onclick=()=>update({action:"move",dirs:JSON.stringify(ids(folders)),files:JSON.stringify(ids(tracks)),target:picker.value,all:all.checked?"1":"0",q:query});
   const activate=()=>{if(location.hash==="#library")load(source);};
   window.addEventListener("hashchange",activate);activate();
 }

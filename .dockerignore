@@ -2,6 +2,7 @@
 !requirements.txt
 !app.py
 !catalog.py
+!catalog_admin.py
 !templates
 !static
 !seed

@@ -10,7 +10,7 @@
 
 {% for o in operators %}{% if graphics %}<img src="/operator/{{o.id}}.wbmp" alt=""/><br/>{% endif %}<a href="{{u('/tools/logo',id=o.id,p=position,**logo_args)}}">№{{o.id}} {{o.title[:12]|xmltext}}</a><br/>{% endfor %}
 {% for p in chat_posts %}{{p.created[11:16]}} <a href="{{u('/user/'~p.author)}}">{{p.name|xmltext}}</a>{{'*' if p.ismod}}: {{p.text|xmltext}}<br/>{% endfor %}
-{% if scope is defined and not game_cat %}<a href="{{u('/search',c=scope.id) if scope else u('/search')}}">Поиск</a><br/>{% endif %}
+{% if catalog_nav %}{% for label,href in catalog_nav %}<a href="{{href}}">{{label}}</a>{{' · ' if not loop.last}}{% endfor %}<br/>{% endif %}
 {% if form %}
 {% for key,label in form[1] %}{{label}}<input name="{{key}}" size="8" maxlength="{{limit or (120 if key=='msg' else 32)}}" emptyok="true"/><br/>{% endfor %}
 <anchor>{{form[0]}}<go href="{{u(form[2])}}" method="{{'get' if form[2] in ('/files','/books','/people') else 'post'}}">
@@ -19,7 +19,7 @@
 </go></anchor><br/>{% endif %}
 {% for label,href in rows %}{% if graphics and topics is defined %}<img src="/static/categories/{{topics.get(href,'folder')}}.wbmp" alt=""/> {% elif graphics and icons and loop.index<=icons|length %}<img src="/static/{{icons[loop.index0]}}.wbmp?r=2" alt=""/> {% elif home %}- {% endif %}<a href="{{href}}">{{label|xmltext}}</a><br/>{% endfor %}
 {% if g.chat and (home or g.new_chat or g.unread) %}<a href="{{u('/chat')}}">Чат +{{g.new_chat}}</a>{% if not home %} <a href="{{u('/mail')}}">ЛС +{{g.unread}}</a>{% endif %}<br/>{% endif %}
-{% if not home %}<a href="{{u()}}">Домой</a>{% elif g.user %}<a href="{{u('/account')}}">Кабинет · ЛС +{{g.unread}}</a>{% endif %}
+{% if not home and not catalog_nav %}<a href="{{u()}}">Домой</a>{% elif home and g.user %}<a href="{{u('/account')}}">Кабинет · ЛС +{{g.unread}}</a>{% endif %}
 {% if rest or (home and not g.user) %}
 {% if g.user %}<anchor>Выход<go href="{{u('/logout')}}" method="post"><postfield name="csrf" value="{{g.csrf}}"/></go></anchor>{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}
 <br/><a href="{{u(lite=1 if graphics else 0)}}">{{"Без картинок" if graphics else "С картинками"}}</a>{% endif %}

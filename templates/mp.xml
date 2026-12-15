@@ -25,7 +25,7 @@ div{line-height:1.35}.logo img{width:{{"auto" if custom_logo else "290px"}};max-
 <body>
 {% if home %}{% include 'mp-home.xml' %}
 {% else %}<p class="bar">{{title|xmltext}}</p>
-{% include 'quick-search.html' %}
+{% include 'catalog-nav.html' %}
 {% if track %}{% include 'track.html' %}{% endif %}
 {% include 'gallery.html' %}
 {% include 'extras.html' %}
@@ -41,7 +41,7 @@ div{line-height:1.35}.logo img{width:{{"auto" if custom_logo else "290px"}};max-
 {% if g.ticket %}<input type="hidden" name="s" value="{{g.ticket}}"/>{% endif %}{% if g.csrf and form[2] not in ('/files','/books','/people') %}<input type="hidden" name="csrf" value="{{g.csrf}}"/>{% endif %}
 {% for k,l in form[1] %}{{l}}<br/><input name="{{k}}" type="text" size="11" maxlength="{{limit or 120}}"/>{% if form[2]!='/books' %}<br/>{% endif %}{% endfor %}
 <input type="submit" value="{{form[0]}}"/></p></form>{% endif %}
-{% if catalog %}<p class="quick"><a href="{{u('/search')}}">Поиск и подбор</a> · <a href="{{new_files}}">Новинки</a> · <a href="{{top_files}}">Хиты</a></p>{% endif %}
+
 {% for label,href in rows %}
 {% if shelf and loop.index==shelf_start %}<p class="sub">Книги</p>{% endif %}
 {% if topics is defined or (game_rows and href in game_rows) or (media_rows and href in media_rows) %}
@@ -50,7 +50,7 @@ div{line-height:1.35}.logo img{width:{{"auto" if custom_logo else "290px"}};max-
 {% endif %}
 {% endfor %}
 {% endif %}
-<p class="sub">{% if not home %}<a href="{{back}}">« Назад</a> · <a accesskey="0" href="{{u()}}">Главная</a> · {% endif %}{% if g.user %}<a href="{{u('/account')}}">Кабинет</a> · <a href="{{u('/mail')}}">Письма +{{g.unread}}</a>{% if not home %}{% if g.chat %} | <a class="chat-count" href="{{u('/chat')}}">Чат +{{g.new_chat}} · {{g.chat.name|xmltext}}</a>{% endif %}{% endif %}{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}</p>
+<p class="sub">{% if not home and not catalog_nav %}<a href="{{back}}">« Назад</a> · <a accesskey="0" href="{{u()}}">Главная</a> · {% endif %}{% if g.user %}<a href="{{u('/account')}}">Кабинет</a> · <a href="{{u('/mail')}}">Письма +{{g.unread}}</a>{% if not home %}{% if g.chat %} | <a class="chat-count" href="{{u('/chat')}}">Чат +{{g.new_chat}} · {{g.chat.name|xmltext}}</a>{% endif %}{% endif %}{% else %}<a href="{{u('/login')}}">Вход</a>{% endif %}</p>
 {% if g.user %}<form action="{{u('/logout')}}" method="post"><p><input type="hidden" name="csrf" value="{{g.csrf}}"/><input type="submit" value="Выход"/></p></form>{% endif %}
 <p class="quick"><a href="{{u('/online')}}">{{online}}</a></p>
 {% include 'foot.html' %}</body></html>

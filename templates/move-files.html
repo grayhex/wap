@@ -1,0 +1,11 @@
+<dialog id="file-destination" aria-labelledby="move-file-title">
+<form method="dialog">
+<h3 id="move-file-title">Перенести</h3>
+<p id="move-file-name"></p>
+{{csrf()}}
+<div class="move-path" aria-label="Путь назначения"></div>
+<div class="move-places" aria-label="Папки назначения"></div>
+<p role="alert"></p>
+<div class="move-controls"><button type="button" class="sub" data-cancel>Отмена</button><button type="button" data-confirm disabled>Перенести сюда</button></div>
+</form>
+</dialog>
