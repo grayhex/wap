@@ -18,7 +18,8 @@ const showPanel = () => {
   for(const a of sidebar.querySelectorAll(":scope > a:not(.clubname)")){
     const active=a.hash==="#"+target.id;
     a.classList.toggle("active",active);
-    if(active)document.querySelector("#current-panel").textContent=" / "+a.querySelector("span").textContent;
+    if(active)document.querySelector("#current-panel").textContent=a.querySelector("span").textContent;
+    if(active)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");
   }
   menu(false);
   requestAnimationFrame(()=>window.scrollTo(0,0));
@@ -382,6 +383,8 @@ if(music){
   async function send(op,body){
     const response=await fetch("/admin?v=h&music=1&op="+op,{method:"POST",body,
       headers:{"X-CSRF-Token":form.csrf.value,"X-Upload":upload}});
+    if(!response.headers.get("content-type")?.includes("application/json"))
+      throw new Error(response.status===413?"Архив превышает лимит сервера":"Проверьте соединение и вход в админку");
     const data=await response.json();
     if(!response.ok)throw new Error(data.error||"Повторите запрос");
     return data;
@@ -443,7 +446,10 @@ if(music){
         progress.value=position=batch.position;
       }
       status.textContent=(position===total?"Готово. ":"Пауза. ")+counts();
-      if(position===total)await send("discard").catch(()=>{});
+      if(position===total){
+        await send("discard").catch(()=>{});
+        if(added)document.dispatchEvent(new Event("cms:import"));
+      }
     }catch(e){
       status.textContent=counts()+"\n"+e.message+" · Продолжите или выберите тот же ZIP заново. Повторы будут пропущены.";
     }finally{
@@ -534,6 +540,16 @@ if(music){
       release.href="/admin?fc="+section.value+"&file_id="+item.id+"#manager";
       release.textContent="Обновить";
       size.append(document.createElement("br"),release);
+    }
+    if(item.preview){
+      icon.src="/preview/"+item.id;
+      icon.loading="lazy";
+    }
+    if(!isDir && item.ext){
+      const edit=document.createElement("a");
+      edit.href="/admin?fc="+section.value+"&file_id="+item.id+"&edit=1#manager";
+      edit.textContent="Изменить";
+      size.append(document.createElement("br"),edit);
     }
     line.append(check,icon,a,size);el("tracks").append(line);
   }
@@ -636,7 +652,7 @@ if(music){
 {
   let sample, pending=false;
   async function probe(){
-    if(pending||document.hidden||document.getElementById("dashboard").hidden)return;
+    if(pending||document.hidden||!document.getElementById("cpu").getClientRects().length)return;
     pending=true;
     const set=(id,value)=>{document.getElementById(id).textContent=value;};
     try{

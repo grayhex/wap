@@ -39,7 +39,7 @@ if (drop) {
     input.setCustomValidity(invalid ? "Проверьте размер и состав пакета" : "");
     document.querySelector("#status").textContent = invalid
       ? "Проверьте лимиты. ZIP или ролик для 3GP загружаются отдельно."
-      : files.map((f) => f.name).join(" · ");
+      : files.length ? "Выбрано файлов · "+files.length+" / "+(files.reduce((n,f)=>n+f.size,0)/1048576).toFixed(2)+" МиБ" : "";
   };
   document.querySelector("#profile")?.addEventListener("change",input.onchange);
   input.form.elements.package?.addEventListener("change",input.onchange);

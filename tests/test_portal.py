@@ -1256,6 +1256,68 @@ class Portal(unittest.TestCase):
                 self.client.get("/admin?upload=3&dest=" + dest).status_code, 200
             )
 
+    def test_quick_upload_and_admin_finder(self):
+        self.assertFalse(self.client.get("/admin?find=counter").is_json)
+        self.admin()
+        with self.client.session_transaction() as session:
+            token = session["csrf"]
+        admin = "/admin?v=h"
+        headers = {"Accept": "application/json"}
+        rejected = self.client.post(admin, headers=headers, data={"op": "upload"})
+        self.assertEqual(rejected.status_code, 403)
+        self.assertIn("error", rejected.json)
+        # Reuse known binaries so this check leaves the existing fixtures unchanged.
+        for kind, name in [
+            (1, "Guess.jar"),
+            (2, "Counter.jar"),
+            (4, "bell.mid"),
+            (5, "fog.jpg"),
+            (6, "gprs-club.thm"),
+            (7, "radio.gif"),
+            (8, "air.3gp"),
+        ]:
+            with self.subTest(kind=kind):
+                data = {
+                    "op": "upload",
+                    "csrf": token,
+                    "id": kind,
+                    "kind": kind,
+                    "files": (io.BytesIO(Path("seed", name).read_bytes()), name),
+                }
+                with patch(
+                    "metrics.report",
+                    side_effect=AssertionError("Admin rebuilt on upload"),
+                ):
+                    response = self.client.post(admin, headers=headers, data=data)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("Дубликат", response.json["results"][0])
+        book = self.client.post(
+            admin,
+            headers=headers,
+            data={
+                "op": "books",
+                "csrf": token,
+                "books": (io.BytesIO(b"Text of book " * 60), "Findme.txt"),
+            },
+        )
+        self.assertIn("Добавлена книга", book.json["results"][0])
+        self.assertEqual(
+            self.client.get("/admin?find=FINDME").json["items"][0]["kind"], "book"
+        )
+        self.assertEqual(self.client.get("/admin?find=f").json, {"items": []})
+        with connect() as db:
+            row = db.execute(
+                "select id,title,cat from files where ext='jar' limit 1"
+            ).fetchone()
+        result = self.client.get("/admin", query_string={"find": row["title"]}).json[
+            "items"
+        ]
+        self.assertIn(row["id"], [r["id"] for r in result if r["kind"] == "file"])
+        self.assertIn(
+            "Изменить",
+            self.client.get(f"/admin?fc={row['cat']}&file_id={row['id']}&edit=1").text,
+        )
+
     def test_import_metadata_screenshot_and_cleanup(self):
         import hashlib
 

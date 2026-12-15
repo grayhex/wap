@@ -2,27 +2,36 @@
 {% set flows=[(1,1,'Java-игры','JAR, JAD и ZIP с играми'), (2,2,'Приложения','Java ME и архивы программ'),(9,21,'Книги','TXT, FB2 и ZIP по авторам'), (8,8,'Видео','Ролики, архивы 3GP и конвертация'), (4,4,'Мелодии','MIDI, MP3, MMF, WAV и AMR'),(5,5,'Картинки','PNG, JPEG и WBMP'),(3,3,'Symbian','Установочные файлы SIS и SISX'),(6,6,'Темы','NTH, SIS, SISX, SDT, THM и UTZ'),(7,7,'Анимации','GIF и ZIP с анимациями')] %}
 {% set current=flows|selectattr(0,'eq',flow)|first %}
 {% if not current %}
-<h2>Что загрузить?</h2>
-<div class="upload-choices">{% for n,icon,label,help in flows %}
+<h2>Загрузка материалов</h2>
+<div class="upload-choices">{% for n,icon,label,help in flows if not destination or n!=9 %}
 <a href="/admin?upload={{n}}&amp;dest={{destination or n}}&amp;prefix={{request.args.get('prefix','')|urlencode}}#upload"><img src="/static/i{{icon}}.png" alt=""><b>{{label}}</b><small>{{help}}</small></a>
 {% endfor %}</div>
 <p class="upload-tip">Выберите раздел. Перетащите отдельные файлы или один ZIP в форму загрузки.</p>
 {% else %}
 <a href="/admin#upload">← Все виды контента</a>
-<h2>{{current[2]}}</h2>
+<div class="upload-title"><h2>{{current[2]}}</h2><a href="/admin?fc={{0 if flow==9 else destination}}#library">Папки раздела →</a></div>
 {% if flow==9 %}
 {% include 'book-upload.html' %}
 {% else %}
-{% if flow in (2,3,4,6) and destination==flow %}{% include 'music-import.html' %}<h3>Обычная загрузка</h3>{% endif %}
-<form id="publish" enctype="multipart/form-data" method="post">{{csrf()}}<input type="hidden" name="op" value="upload"><input type="hidden" name="kind" value="{{flow}}">
+{% set bulk=flow in (2,3,4,6) and destination==flow %}
+{% if bulk %}
+<div class="view-switch" aria-label="Способ загрузки">
+<button type="button" data-form="publish" aria-pressed="true">Файлы и ZIP до 96 МиБ</button>
+<button type="button" data-form="music-import" aria-pressed="false">Коллекция ZIP до 640 МиБ</button>
+</div>
+{% include 'music-import.html' %}
+{% endif %}
+<form id="publish" data-quick-upload enctype="multipart/form-data" method="post">{{csrf()}}<input type="hidden" name="op" value="upload"><input type="hidden" name="kind" value="{{flow}}">
+<label class="drop" id="drop"><b>Перетащите файлы сюда или выберите на устройстве</b><input required name="files" type="file" accept=".zip,{{ {1:'.jar,.jad',2:'.jar,.jad',3:'.sis,.sisx',4:'.mid,.midi,.mp3,.mmf,.wav,.amr,.imy,.rtttl',5:'.jpg,.jpeg,.png,.wbmp',6:'.thm,.nth,.sis,.sisx,.utz,.sdt',7:'.gif',8:'.3gp,.mp4,.mov,.avi,.mkv,.webm'}[flow]}}" multiple><small id="limits">До 50 файлов по {{64 if flow==3 else 8}} МиБ, всего до {{96 if flow==3 else 32}} МиБ. Один ZIP до 96 МиБ.</small><span id="status" role="status"></span></label>
+{% if flow==4 %}<div id="auditions"></div>{% endif %}
 <div class="upload-fields">
 <label>Папка назначения<input name="prefix" maxlength="1024" list="paths" value="{{request.args.get('prefix','')}}" placeholder="Корень раздела"></label>
 <datalist id="paths">{% for path in preset_paths %}<option value="{{path}}"></option>{% endfor %}</datalist>
-<label><input type="checkbox" name="preserve" {{'checked' if flow in (2,3,6)}}> Сохранить папки ZIP{{' и распределить файлы без папок' if flow in (2,3,6)}}</label>
-{% if flow==3 %}<label><input type="checkbox" name="package"> Опубликовать ZIP как файл для скачивания</label>{% endif %}
 <label>Раздел загрузок<select name="id" required>{% for c in cats if c.id==flow or c.id>8 and (flow==1 or c.layout!='games') %}<option value="{{c.id}}" {{'selected' if c.id==destination}}>{{c.name}}</option>{% endfor %}</select></label>
 {% if flow==1 %}<label>Жанр<select name="genre"><option value="">Из архива или JAR</option>{% for name in groups[1] %}<option>{{name}}</option>{% endfor %}</select></label>
 {% else %}{% if flow in (2,5,8) %}<label>Подкатегория<select name="genre">{% for name in groups[flow] %}<option {{'selected' if name==('Обои' if flow==5 else 'Прочее')}}>{{name}}</option>{% endfor %}</select></label>{% endif %}<label>Порядок в разделе<select name="layout"><option value="">Не менять</option><option value="flat">Один каталог</option><option value="alpha" {{'selected' if flow==4 and not music_mode}}>Формат и алфавит</option>{% if flow==4 %}<option value="genres">Жанры из папок ZIP</option>{% endif %}</select></label>{% endif %}
+<label><input type="checkbox" name="preserve" {{'checked' if flow in (2,3,6)}}> Сохранить папки ZIP{{' и распределить файлы без папок' if flow in (2,3,6)}}</label>
+{% if flow==3 %}<label><input type="checkbox" name="package"> Опубликовать ZIP как файл для скачивания</label>{% endif %}
 </div>
 {% if flow==1 %}
 <p>Для набора игр оставьте названия из JAR. Для нескольких версий одной игры укажите общее название. Папки в ZIP можно оформить как «Жанр / Игра / 240x320.jar» и положить рядом description.txt и скриншоты.</p>
@@ -36,8 +45,6 @@
 <option value="qvga">3GP · 320×240 · MPEG-4 · 15 кадров/с</option>
 </select></label><small>Для конвертации выберите один MP4, MOV, AVI, MKV, WebM или 3GP до 96 МиБ и 6 минут. Сохранится только 3GP.</small>
 {% endif %}
-<label class="drop" id="drop"><b>Перетащите файлы или ZIP сюда</b><input required name="files" type="file" accept=".zip,{{ {1:'.jar,.jad',2:'.jar,.jad',3:'.sis,.sisx',4:'.mid,.midi,.mp3,.mmf,.wav,.amr,.imy,.rtttl',5:'.jpg,.jpeg,.png,.wbmp',6:'.thm,.nth,.sis,.sisx,.utz,.sdt',7:'.gif',8:'.3gp,.mp4,.mov,.avi,.mkv,.webm'}[flow]}}" multiple><small id="status">До 50 файлов по {{64 if flow==3 else 8}} МиБ, всего до {{96 if flow==3 else 32}} МиБ. Один ZIP до 96 МиБ.</small></label>
-{% if flow==4 %}<div id="auditions"></div>{% endif %}
 <div class="publication">{{access()}}<button type="submit">Опубликовать</button></div>
 </form>
 {% endif %}{% endif %}

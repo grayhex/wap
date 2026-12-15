@@ -29,17 +29,19 @@ WML показан по реальной разметке и WBMP в облас�
 
 ## Управление контентом
 
-[Обзор CMS](docs/gprs-club/overview.png) · [Редактор 72×14](docs/gprs-club/operators.png) · [Смена логотипа](docs/studios.md#логотип-клуба)
+В админке **Ctrl+K** или **⌘K** открывает поиск по разделам, файлам и книгам. В меню «Загрузка» выберите тип контента, в «Папках загрузок» можно сразу выбрать каталог назначения.
+
+[Обзор CMS](docs/gprs-club/overview.png) · [Плитки с превью](docs/gprs-club/tiles.png) · [Редактор 72×14](docs/gprs-club/operators.png) · [Смена логотипа](docs/studios.md#логотип-клуба)
 
 | Выбор типа загрузки | Импорт Java-игр |
 | :---: | :---: |
 | ![Типы контента](docs/gprs-club/upload.png) | ![Параметры архива игр](docs/gprs-club/upload-games.png) |
 
-| Каталоги и файлы | Студия обоев |
+| Менеджер файлов | Студия обоев |
 | :---: | :---: |
-| ![Дерево каталогов и пакетные операции](docs/gprs-club/cms.png) | ![Кадрирование для ME45 и K790](docs/gprs-club/wall.png) |
+| ![Файлы и пакетные операции](docs/gprs-club/cms.png) | ![Кадрирование для ME45 и K790](docs/gprs-club/wall.png) |
 
-[Папки загрузок](docs/import.md#папки-загрузок) · [Программы и темы](docs/import.md#программы-и-темы) · [Обновление версии](docs/import.md#обновление-версии) · [Карточка MIDI](docs/gprs-club/music-card.png) · [Мониторинг](docs/gprs-club/dashboard.png)
+[Папки загрузок](docs/import.md#папки-загрузок) · [Программы и темы](docs/import.md#программы-и-темы) · [Обновление версии](docs/import.md#обновление-версии) · [Карточка MIDI](docs/gprs-club/music-card.png) · [Мониторинг](docs/import.md#мониторинг)
 
 Шапка WAP 2.0 в браузере · [240×320](docs/gprs-club/e52-portrait.png) · [320×240](docs/gprs-club/e52-landscape.png)
 

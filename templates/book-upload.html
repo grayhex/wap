@@ -1,4 +1,4 @@
-<form class="book-import" method="post" action="/admin?bq=#manager" enctype="multipart/form-data">{{action('books')}}
+<form class="book-import" data-quick-upload method="post" action="/admin?bq=#manager" enctype="multipart/form-data">{{action('books')}}
 <label class="drop">Перетащите до 50 книг или один ZIP. До 4 МиБ на книгу и 96 МиБ за раз.<input name="books" type="file" accept=".txt,.fb2,.zip" multiple required></label>
 <input name="collection" list="collections" maxlength="1024" placeholder="Папка" value="{{request.args.get('prefix',bc)}}">
 <label><input name="preserve" type="checkbox"> Сохранить вложенные папки ZIP</label>
