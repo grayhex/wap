@@ -3555,17 +3555,31 @@ def admin():
         bs, "id desc"
     )
     g.db.create_function("fold", 1, str.casefold)
+    flow = request.args.get("upload", 0, int)
+    destination = request.args.get("dest", flow, int)
+    if (
+        destination <= 8
+        or destination >= 2**63
+        or not one(
+            "select id from categories where id=? and (layout!='games' or ?=1 or ?=0)",
+            destination,
+            flow,
+            flow,
+        )
+    ):
+        destination = flow if 1 <= flow <= 9 else 0
     return page(
         "Управление",
         admin_panel=True,
+        destination=destination,
         monitor=metrics.report(g.db),
-        flow=request.args.get("upload", 0, int),
+        flow=flow,
         music_sections=music.SECTIONS,
         preset_paths=[
             r[0]
             for r in sql(
                 "select path from music_dirs where section=? order by path limit 500",
-                request.args.get("dest", request.args.get("upload", -1, int), int),
+                destination,
             )
         ]
         if "upload" in request.args

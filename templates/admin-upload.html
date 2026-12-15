@@ -4,7 +4,7 @@
 {% if not current %}
 <h2>Что загрузить?</h2>
 <div class="upload-choices">{% for n,icon,label,help in flows %}
-<a href="/admin?upload={{n}}&amp;dest={{request.args.get('dest',n)|int}}&amp;prefix={{request.args.get('prefix','')|urlencode}}#upload"><img src="/static/i{{icon}}.png" alt=""><b>{{label}}</b><small>{{help}}</small></a>
+<a href="/admin?upload={{n}}&amp;dest={{destination or n}}&amp;prefix={{request.args.get('prefix','')|urlencode}}#upload"><img src="/static/i{{icon}}.png" alt=""><b>{{label}}</b><small>{{help}}</small></a>
 {% endfor %}</div>
 <p class="upload-tip">Выберите раздел. Перетащите отдельные файлы или один ZIP в форму загрузки.</p>
 {% else %}
@@ -13,14 +13,14 @@
 {% if flow==9 %}
 {% include 'book-upload.html' %}
 {% else %}
-{% if flow in (2,3,4,6) and not request.args.get("dest",0)|int>8 %}{% include 'music-import.html' %}<h3>Обычная загрузка</h3>{% endif %}
+{% if flow in (2,3,4,6) and destination==flow %}{% include 'music-import.html' %}<h3>Обычная загрузка</h3>{% endif %}
 <form id="publish" enctype="multipart/form-data" method="post">{{csrf()}}<input type="hidden" name="op" value="upload"><input type="hidden" name="kind" value="{{flow}}">
 <div class="upload-fields">
 <label>Папка назначения<input name="prefix" maxlength="1024" list="paths" value="{{request.args.get('prefix','')}}" placeholder="Корень раздела"></label>
 <datalist id="paths">{% for path in preset_paths %}<option value="{{path}}"></option>{% endfor %}</datalist>
 <label><input type="checkbox" name="preserve" {{'checked' if flow in (2,3,6)}}> Сохранить папки ZIP{{' и распределить файлы без папок' if flow in (2,3,6)}}</label>
 {% if flow==3 %}<label><input type="checkbox" name="package"> Опубликовать ZIP как файл для скачивания</label>{% endif %}
-<label>Раздел загрузок<select name="id" required>{% for c in cats if c.id==flow or c.id>8 and (flow==1 or c.layout!='games') %}<option value="{{c.id}}" {{'selected' if c.id==request.args.get("dest",flow,int)}}>{{c.name}}</option>{% endfor %}</select></label>
+<label>Раздел загрузок<select name="id" required>{% for c in cats if c.id==flow or c.id>8 and (flow==1 or c.layout!='games') %}<option value="{{c.id}}" {{'selected' if c.id==destination}}>{{c.name}}</option>{% endfor %}</select></label>
 {% if flow==1 %}<label>Жанр<select name="genre"><option value="">Из архива или JAR</option>{% for name in groups[1] %}<option>{{name}}</option>{% endfor %}</select></label>
 {% else %}{% if flow in (2,5,8) %}<label>Подкатегория<select name="genre">{% for name in groups[flow] %}<option {{'selected' if name==('Обои' if flow==5 else 'Прочее')}}>{{name}}</option>{% endfor %}</select></label>{% endif %}<label>Порядок в разделе<select name="layout"><option value="">Не менять</option><option value="flat">Один каталог</option><option value="alpha" {{'selected' if flow==4 and not music_mode}}>Формат и алфавит</option>{% if flow==4 %}<option value="genres">Жанры из папок ZIP</option>{% endif %}</select></label>{% endif %}
 </div>

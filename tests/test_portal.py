@@ -1234,6 +1234,28 @@ class Portal(unittest.TestCase):
         finally:
             self.post("/admin", op="unpublish", id=i)
 
+    def test_admin_upload_links(self):
+        from html import unescape
+
+        self.admin()
+        menu = (
+            self.client.get("/admin")
+            .text.split('id="upload">')[1]
+            .split("</section>")[0]
+        )
+        links = re.findall(r'href="(/admin[?]upload=[^"]+)"', menu)
+        self.assertEqual(len(links), 9)
+        for link in links:
+            with self.subTest(link=link):
+                response = self.client.get(unescape(link))
+                self.assertEqual(response.status_code, 200)
+                panel = response.text.split('id="upload">')[1].split("</section>")[0]
+                self.assertIn('type="file"', panel)
+        for dest in ("", "bogus", "9" * 30):
+            self.assertEqual(
+                self.client.get("/admin?upload=3&dest=" + dest).status_code, 200
+            )
+
     def test_import_metadata_screenshot_and_cleanup(self):
         import hashlib
 
