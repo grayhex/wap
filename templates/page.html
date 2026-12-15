@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" class="{{'cms' if admin_panel else g.skin}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}{% if not home %} — GPRS club{% endif %}</title>
-<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=14"><script src="/static/main.js?r=11" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css?r=16"><script defer src="/static/move-files.js?r=1"></script><script defer src="/static/cms.js?r=16"></script><script defer src="/static/workspace.js?r=1"></script>{% endif %}</head>
+<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=15"><script src="/static/main.js?r=11" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css?r=17"><script defer src="/static/move-files.js?r=1"></script><script defer src="/static/cms.js?r=16"></script><script defer src="/static/workspace.js?r=1"></script>{% endif %}</head>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{g.csrf}}">{% endmacro %}
 {% macro logout() %}<form action="{{u('/logout')}}" method="post">{{csrf()}}<button>Выйти</button></form>{% endmacro %}
 {% macro thumb(f) %}

@@ -17,10 +17,34 @@
 <small>Контент</small>
 {{navitem('upload','Загрузка','M12 16V3m-6 6 6-6 6 6M3 14v6h18v-6')}}{{navitem('manager','Файлы','M2 5h8l2 3h10v12H2zM2 11h20',storage.n)}}
 {{navitem('library','Папки и файлы','M2 5h8l2 3h10v12H2zM6 14h12M6 17h8')}}
-<details class="nav-tree" {{'open' if fc and not request.args.get('file_id')}}><summary>По разделам</summary><div class="tree"><a href="/admin?bq=#manager">Библиотека · {{stats.books}}</a>{% for c in cats %}<details {{'open' if fc==c.id}}><summary>{{c.name}} <small>{{c.builds}}</small></summary>
-<a href="/admin?fc={{c.id}}#manager">Все файлы</a>
-{% for b in branches if b.cat==c.id and (c.id in (1,2,4,5,8) or b.genre!='Прочее') %}<a href="{{u('/admin',fc=c.id,fg=b.genre)}}#manager">{{b.genre}} · {{b.n}}</a>{% endfor %}
-{% for row in tree if row.cat==c.id %}<a href="/admin?fc={{c.id}}&amp;fx={{row.ext}}#manager">{{row.ext|upper}} · {{row.n}}</a>{% endfor %}</details>{% endfor %}</div></details>
+{% macro tree_link(href,label,count=none,current=false) %}
+<a class="tree-row" href="{{href}}"{% if current %} aria-current="page"{% endif %}><span>{{label}}</span>{% if count!=none %}<small>{{count}}</small>{% endif %}</a>
+{% endmacro %}
+<details class="nav-tree" {{'open' if (fc and not request.args.get('file_id')) or book_mode}}>
+<summary>По разделам</summary>
+<div class="tree">
+{{tree_link('/admin?bq=#manager','Библиотека',stats.books,book_mode)}}
+{% for c in cats %}
+<details class="tree-category" {{'open' if fc==c.id}}>
+<summary><span>{{c.name}}</span><small>{{c.builds}}</small></summary>
+<div class="tree-children">
+{{tree_link('/admin?fc='~c.id~'#manager','Все файлы',current=fc==c.id and not (fg or fx or mf or fq))}}
+{% for b in branches if b.cat==c.id and (c.id in (1,2,4,5,8) or b.genre!='Прочее') %}
+{{tree_link(u('/admin',fc=c.id,fg=b.genre)~'#manager',b.genre,b.n,fc==c.id and fg==b.genre)}}
+{% endfor %}
+{% set formats=tree|selectattr('cat','equalto',c.id)|list %}
+{% if formats|length>1 %}
+<details class="tree-formats" {{'open' if fc==c.id and fx}}><summary>Форматы</summary>
+{% for f in formats %}
+{{tree_link(u('/admin',fc=c.id,fx=f.ext)~'#manager',f.ext|upper,f.n,fc==c.id and fx==f.ext)}}
+{% endfor %}
+</details>
+{% endif %}
+</div>
+</details>
+{% endfor %}
+</div>
+</details>
 {{navitem('categories','Категории','M3 3h8l10 10-8 8L3 11zM7 7h1v1H7z')}}{{navitem('editor','Главная и меню','M4 3h16v18H4zM4 9h16M10 9v12')}}{{navitem('operators','Логотипы 72×14','M3 4h18v16H3zM3 12h18M12 4v16')}}
 <small>Инструменты</small>
 {{navitem('java','Java · карточки','M3 8h15v6q0 6-6 6H9q-6 0-6-6zM18 10h3v5h-3M7 2v3m5-3v3')}}{{navitem('wall','Студия обоев','M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M15 8h1')}}{{navitem('tone','Студия мелодий','M9 17V6L21 3V15M9 17a3 3 0 1 1-6 0a3 3 0 0 1 6 0M21 15a3 3 0 1 1-6 0a3 3 0 0 1 6 0')}}
@@ -120,8 +144,8 @@
 <details {{'open' if request.args.get('edit') and request.args.get('file_id')}}><summary>Изменить</summary><form method="post" enctype="multipart/form-data" class="stack">{{action('edit',f.id)}}
 <label>Название<input name="title" maxlength="70" required value="{{f.title}}"></label>
 <label>Описание<textarea name="body" maxlength="3000">{{f.body}}</textarea></label>{% if f.ext=="jar" %}{{translate()}}{% endif %}<input type="hidden" name="stay" value="1">{{access(f)}}
-<label>Жанр или подкатегория<input name="genre" list="genres{{f.cat}}" maxlength="40" value="{{f.genre}}"></label>{% if f.ext in ('jar','sis','sisx','zip','py') %}
-<label>Разработчик<input name="developer" maxlength="80" value="{{f.developer}}"></label>
+<label>Жанр или подкатегория<input name="genre" list="genres{{f.cat}}" maxlength="40" value="{{f.genre}}"></label>{% if f.cat==6 or f.ext in ('jar','sis','sisx','zip','py','nth','thm','sdt','utz') %}
+<label>{{'Автор темы' if f.cat==6 else 'Разработчик'}}<input name="developer" maxlength="80" value="{{f.developer}}"></label>
 <label>Экран<input name="size" value="{{f.size}}" placeholder="240x320"></label>{% if f.screen_source %}<label><input type="checkbox" name="confirm_screen"> Подтвердить экран ({{'JARchive · SHA-256' if f.screen_source=='hash' else 'по файлу'}})</label>{% endif %}<label>Версия или модель<input name="variant" maxlength="60" value="{{f.variant}}"></label>
 {% endif %}
 <div class="attached">{% for pic in attached if pic.file==f.id %}<a href="/image/{{pic.id}}" target="_blank"><img loading="lazy" src="/image/{{pic.id}}" alt="Скриншот"></a>{% endfor %}</div>{{pictures(true)}}<button>Сохранить</button></form>

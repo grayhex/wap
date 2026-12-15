@@ -1,14 +1,17 @@
 """Catalogue operations shared by the CMS and the agent API."""
 
+import hashlib
 import hmac
 import os
 import re
+from pathlib import PurePosixPath
 
-from flask import Blueprint, abort, g, request
+from flask import Blueprint, abort, g, request, url_for
 
 import cms
 import directories
-from catalog import compatible_models
+from catalog import add, compatible_models, file_limit
+from uploads import inspect_3gp
 
 api = Blueprint("catalog_api", __name__, url_prefix="/api/catalog/v1")
 
@@ -20,6 +23,9 @@ FIELDS = {
     "developer": 80,
     "size": 9,
 }
+
+
+VIDEO_UPLOAD_LIMIT = 42 * 1024**2
 
 
 def number(value, *, root=False):
@@ -157,6 +163,86 @@ def listing():
     }
 
 
+@api.post("/videos")
+def upload_video():
+    if request.mimetype != "multipart/form-data":
+        abort(415, "Отправьте multipart/form-data")
+    upload = request.files.get("video")
+    if upload is None:
+        abort(400, "Добавьте файл в поле video")
+    name = PurePosixPath((upload.filename or "").replace("\\", "/")).name
+    if (
+        not name.lower().endswith(".3gp")
+        or len(name) > 160
+        or re.search(r"[\x00-\x1f]", name)
+    ):
+        abort(400, "Укажите имя файла с расширением .3gp")
+    title = request.form.get("title", "").strip()
+    body = request.form.get("body", "").strip()
+    genre = request.form.get("genre", "Прочее").strip() or "Прочее"
+    if (
+        not (1 <= len(title) <= FIELDS["title"])
+        or len(body) > FIELDS["body"]
+        or len(genre) > FIELDS["genre"]
+        or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", title + body + genre)
+    ):
+        abort(400, "Проверьте название, описание и категорию ролика")
+    folder = number(
+        request.form.get("folder", type=int) if "folder" in request.form else 0,
+        root=True,
+    )
+    pictures = request.files.getlist("images")
+    if len(pictures) > 8:
+        abort(400, "Разрешено до восьми скриншотов")
+    limit = file_limit("3gp")
+    raw = upload.read(limit + 1)
+    if not raw or len(raw) > limit:
+        abort(400, "Выберите 3GP до 8 МиБ")
+    digest = hashlib.sha256(raw).hexdigest()
+    existing = g.db.execute("select id from files where hash=?", (digest,)).fetchone()
+    if existing:
+        return {"error": "Такой файл уже опубликован", "id": existing[0]}, 409
+
+    size, info = inspect_3gp(raw)
+    images = list(dict.fromkeys(decode_image(image) for image in pictures))
+    g.db.execute("begin immediate")
+    directories.directory(g.db, folder, 8)
+    existing = g.db.execute("select id from files where hash=?", (digest,)).fetchone()
+    if existing:
+        return {"error": "Такой файл уже опубликован", "id": existing[0]}, 409
+    add(g.db, 8, name, raw, title, body)
+    key = g.db.execute("select id from files where hash=?", (digest,)).fetchone()[0]
+    g.db.execute(
+        """update files set music_dir=?,original_name=?,size=?,info=?,models=?,genre=?
+           where id=?""",
+        (
+            folder or None,
+            name,
+            size,
+            info,
+            compatible_models(8, "3gp", size),
+            genre,
+            key,
+        ),
+    )
+    g.db.executemany(
+        "insert into pictures(file,data) values(?,?)", [(key, data) for data in images]
+    )
+    return file_record(g.db, key), 201, {"Location": url_for(".entry", key=key)}
+
+
+@api.delete("/files/<int:key>")
+def delete_file(key):
+    g.db.execute("begin immediate")
+    existing = g.db.execute(
+        "select hash from files where id=?", (number(key),)
+    ).fetchone()
+    if not existing:
+        abort(404, "Файл не найден")
+    cms.unpublish(g.db, key, existing[0])
+    return "", 204
+
+
 @api.route("/files/<int:key>", methods=["GET", "PATCH"])
 def entry(key):
     if request.method == "GET":
@@ -206,10 +292,7 @@ def screenshot(key):
     upload = request.files.get("image")
     if not upload:
         abort(400, "Добавьте файл в поле image")
-    try:
-        data = cms.photo(upload.read(4194305))
-    except (OSError, ValueError):
-        abort(400, "Проверьте формат и размер изображения")
+    data = decode_image(upload)
     g.db.execute("begin immediate")
     file_record(g.db, key)
     existing = g.db.execute(
@@ -226,3 +309,10 @@ def screenshot(key):
         "insert into pictures(file,data) values(?,?)", (key, data)
     ).lastrowid
     return {"url": f"/image/{pic}"}, 201
+
+
+def decode_image(upload):
+    try:
+        return cms.photo(upload.read(4 * 1024**2 + 1))
+    except (OSError, ValueError):
+        abort(400, "Проверьте формат и размер изображения")

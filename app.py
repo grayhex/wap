@@ -44,6 +44,7 @@ import music
 import phones
 import sections
 import studios
+import theme_preview
 import tones
 import translations
 import variants
@@ -350,7 +351,11 @@ def before():
         return
     if request.blueprint == catalog_admin.api.name:
         catalog_admin.authorize()
-        request.max_content_length = 5 * 1024**2
+        request.max_content_length = (
+            catalog_admin.VIDEO_UPLOAD_LIMIT
+            if request.endpoint == "catalog_api.upload_video"
+            else 5 * 1024**2
+        )
         g.db = connect()
         return
     g.db = connect()
@@ -1094,7 +1099,7 @@ def game_credit(versions):
     )
 
 
-def software(f, versions, body, back, photos=(), shot=0, *, game=False):
+def software(f, versions, body, back, photos=(), shot=0, *, game=False, kind="app"):
     credit = game_credit(versions)
     builds = []
     for v in versions[offset() : offset() + 12]:
@@ -1109,11 +1114,13 @@ def software(f, versions, body, back, photos=(), shot=0, *, game=False):
                 "size": kb(v["bytes"]),
                 "screen": v["size"],
                 "estimated": bool(v["screen_source"]),
-                "variant": v["variant"] if len(versions) > 1 or not jar else "",
+                "variant": v["variant"]
+                if kind != "theme" and (len(versions) > 1 or not jar)
+                else "",
                 "tags": parts[2:] if jar else [],
                 "platform": v["info"] if not jar else "",
                 "models": v["models"].split(";")
-                if not jar and v["size"] and v["models"]
+                if kind == "app" and not jar and v["size"] and v["models"]
                 else [],
                 "downloads": v["downloads"],
             }
@@ -1139,6 +1146,22 @@ def software(f, versions, body, back, photos=(), shot=0, *, game=False):
         if f["music_dir"]
         else None
     )
+    theme = None
+    if kind == "theme":
+        embedded = theme_preview.load(ROOT / f["hash"], f["ext"])
+        models = ""
+        if folder:
+            match = re.search(r"\d{2,4}[xх×]\d{2,4}\s*\(([^()]+)\)", folder["path"])
+            models = match[1] if match else ""
+        theme = {
+            "author": f["developer"] or embedded.author,
+            "version": f["variant"],
+            "format_version": embedded.version,
+            "cover": asset("/theme-preview/" + str(f["id"]))
+            if embedded.image
+            else None,
+            "models": models,
+        }
     return page(
         f["title"],
         more([], versions[offset() :], 12, {}) + star_link("file", f["id"]),
@@ -1150,6 +1173,8 @@ def software(f, versions, body, back, photos=(), shot=0, *, game=False):
         version_count=len(versions),
         badges=badges,
         is_game=game,
+        card_kind=kind,
+        theme=theme,
         software_folder=folder,
         software_icon=directories.icon(folder["name"], f["cat"])
         if folder
@@ -2025,9 +2050,15 @@ def detail(i):
     ):
         return game_detail(f)
     if g.v != "w" and (
-        f["ext"] in ("jar", "sis", "sisx")
+        f["ext"] in ("jar", "sis", "sisx", "nth", "sdt", "thm", "utz", "3gp", "mp4")
+        or f["cat"] == 6
         or (f["cat"] == 3 and f["ext"] in ("zip", "py"))
     ):
+        kind = "app"
+        if f["cat"] == 6 or f["ext"] in ("nth", "sdt", "thm", "utz"):
+            kind = "theme"
+        elif f["ext"] in ("3gp", "mp4"):
+            kind = "video"
         photos = [
             asset("/image/" + str(r[0]))
             for r in sql("select id from pictures where file=? order by id limit 8", i)
@@ -2041,6 +2072,7 @@ def detail(i):
             else url("/files", c=f["cat"]),
             photos,
             request.args.get("shot", 0, int) % max(1, len(photos)),
+            kind=kind,
         )
     links = [("Скачать " + f["ext"].upper(), "/d/" + str(i) + "." + f["ext"])]
     if f["ext"] == "jar":
@@ -2122,6 +2154,17 @@ def picture(i):
             "1", dither=Image.Dither.NONE
         )
         return Response(encode(mono, "wbmp"), content_type=MIME["wbmp"])
+
+
+@app.get("/theme-preview/<int:i>")
+def theme_cover(i):
+    f = need(
+        "select hash,ext from files where id=? and ext in ('nth','thm','sdt','utz')", i
+    )
+    image = theme_preview.load(ROOT / f["hash"], f["ext"]).image
+    if not image:
+        abort(404)
+    return Response(image, content_type="image/jpeg")
 
 
 @app.get("/preview/<int:i>")
@@ -3451,9 +3494,7 @@ def admin():
                         key,
                     )
                 elif command == "unpublish":
-                    sql("delete from files where id=?", key)
-                    sql("delete from favorites where kind='file' and target=?", key)
-                    g.setdefault("removed", []).append(f["hash"])
+                    cms.unpublish(g.db, key, f["hash"])
                 elif command in ("private", "public"):
                     sql(
                         "update files set restricted=? where id=?",
@@ -3471,7 +3512,17 @@ def admin():
                         abort(400, "В раздел игр можно перенести только JAR")
                     size = f["size"]
                     if command == "edit":
-                        if f["ext"] in ("jar", "sis", "sisx", "zip", "py"):
+                        if f["cat"] == 6 or f["ext"] in (
+                            "jar",
+                            "sis",
+                            "sisx",
+                            "zip",
+                            "py",
+                            "nth",
+                            "thm",
+                            "sdt",
+                            "utz",
+                        ):
                             size = (
                                 request.form.get("size", size)
                                 .strip()

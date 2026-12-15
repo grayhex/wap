@@ -8,15 +8,25 @@
 {% else %}{% for k,name in [('small','Мелкий'),('medium','Средний'),('large','Крупный')] %}<p class="line"><a href="{{u('/preferences',font=k)}}">{{name}}</a>{{' ✓' if font==k}}</p>{% endfor %}{% endif %}
 {% endif %}
 {% if software %}
-<div class="software">
-{% if graphics and not photos %}<p class="picture"><img src="{{asset('/preview/'~software.id) if software.preview else ('/static/game48.png' if is_game else '/static/app48.png')}}" width="48" height="48" alt=""/></p>{% endif %}
-<p class="sub">{% if graphics %}<img src="/static/categories/info.png" alt=""/> {% endif %}{{'Об игре' if is_game else 'О приложении'}}</p>
-{% if badges.dev %}<p class="gc-meta">{% if graphics %}<img src="/static/i11.png" alt=""/> {% endif %}Разработчик — {% for key,name in badges.dev.items() %}<a href="{{u('/files',c=software.cat,dev=key)}}">{{name|xmltext}}</a>{{', ' if not loop.last}}{% endfor %}</p>{% endif %}
+<div class="software{{' theme-card' if theme}}">
+{% if graphics and not photos %}
+{% if theme and theme.cover %}<p class="picture theme-cover"><img src="{{theme.cover}}" width="{{155 if g.v=='x' else 220}}" alt="Фон из темы"/><br/><small>Фон из темы</small></p>
+{% elif theme %}<p class="picture theme-placeholder"><img src="/static/i6.png" width="32" height="32" alt=""/></p>
+{% elif card_kind == 'video' %}<p class="picture"><img src="/static/i8.png" width="32" height="32" alt=""/></p>
+{% else %}<p class="picture"><img src="{{asset('/preview/'~software.id) if software.preview else ('/static/game48.png' if is_game else '/static/app48.png')}}" width="48" height="48" alt=""/></p>{% endif %}
+{% endif %}
+<p class="sub">{% if graphics %}<img src="/static/categories/info.png" alt=""/> {% endif %}{{'О теме' if theme else 'О видео' if card_kind=='video' else 'Об игре' if is_game else 'О приложении'}}</p>
+{% if theme %}
+{% set theme_fields=[('Автор',theme.author),('Версия темы',theme.version),('Версия формата',theme.format_version),('Модели в каталоге',theme.models)]|selectattr(1)|list %}
+{% if theme_fields %}<p class="gc-meta">{% for label,value in theme_fields %}{{label}} · {{value|xmltext}}{{'<br/>'|safe if not loop.last}}{% endfor %}</p>{% endif %}
+{% endif %}
+{% if not theme and badges.dev %}<p class="gc-meta">{% if graphics %}<img src="/static/i11.png" alt=""/> {% endif %}Разработчик — {% for key,name in badges.dev.items() %}<a href="{{u('/files',c=software.cat,dev=key)}}">{{name|xmltext}}</a>{{', ' if not loop.last}}{% endfor %}</p>{% endif %}
 {% if software_folder and not is_game %}<p class="gc-meta">{% if graphics %}<img src="/static/categories/{{software_icon}}.png" alt=""/> {% endif %}<a href="{{u('/files',c=software.cat,folder=software_folder.id)}}">{{software_folder.path|xmltext}}</a></p>
 {% elif badges.tag %}<p class="gc-meta">{% if graphics %}<img src="/static/categories/{{topic_icon(software.genre)}}.png" alt=""/> {% endif %}{{"Категория" if not is_game else "Жанр"}} · {% for key,name in badges.tag.items() %}<a href="{{u('/files',c=software.cat,genre=key) if not is_game else u('/files',c=software.cat,tag=key)}}">{{name|xmltext}}</a>{{', ' if not loop.last}}{% endfor %}</p>{% endif %}
 {% if facts.date %}<p class="gc-meta">Выход на J2ME · {{facts.date|xmltext}}</p>{% endif %}
 {% if moby_id %}<p class="gc-meta"><a href="https://www.mobygames.com/game/{{moby_id}}/">MobyGames #{{moby_id}}</a>{% if facts.score %} · ★ {{facts.score|xmltext}}/10{% endif %}</p>{% endif %}
 <p class="gc-meta">Скачиваний · {{downloaded}}{% if is_game %} / Версий · {{version_count}}{% endif %}{% if software.added %}<br/>Добавлено · {{software.added[:10]}}{% endif %}{% if software.last_download %}<br/>Последнее скачивание · {{software.last_download[:10]}}{% endif %}</p>
+{% if card_kind=='video' and g.v=='h' and software.ext=='mp4' %}<video controls="controls" preload="none" src="{{asset('/d/'~software.id~'.mp4')}}"></video>{% endif %}
 {% if description %}<p class="gc-desc"><b>Описание</b><br/>{{description|xmltext}}{% if description_link %} <a href="{{description_link}}">{{'Свернуть' if expanded else 'Читать полностью'}}</a>{% endif %}</p>{% endif %}
 <p class="sub gc-download">{% if graphics %}<img src="/static/categories/download.png" alt=""/> {% endif %}Загрузить{{' · версии' if is_game}}</p>
 {% for b in builds %}<div class="build">
@@ -25,7 +35,7 @@
 {% if b.platform %}<span class="badge spec">{{b.platform|xmltext}}</span>{% endif %}
 {% for tag in b.tags %}<span class="badge{{' spec' if not loop.first}}">{{'v' if loop.first}}{{tag|xmltext}}</span> {% endfor %}
 {% if b.models %}<p>{{b.models|join(', ')|xmltext}}</p>{% endif %}
-<p class="jar-download">{% if graphics %}<img src="/static/i{{3 if not b.jad else 2}}.png" alt=""/> {% endif %}<a href="{{b.link}}"><b>Скачать {{b.format}}</b></a> {{b.size}}{% if b.jad %} · <a href="{{b.jad}}">JAD</a>{% endif %}{% if is_game %} <span>↓{{b.downloads}}</span>{% endif %}</p>
+<p class="jar-download">{% if graphics %}<img src="/static/i{{6 if theme else 8 if card_kind=='video' else 3 if not b.jad else 2}}.png" alt=""/> {% endif %}<a href="{{b.link}}"><b>Скачать {{b.format}}</b></a> {{b.size}}{% if b.jad %} · <a href="{{b.jad}}">JAD</a>{% endif %}{% if is_game %} <span>↓{{b.downloads}}</span>{% endif %}</p>
 </div>{% endfor %}
 {% if builds|selectattr('estimated')|list %}<p>≈ Предполагаемое разрешение</p>{% endif %}
 </div>

@@ -3,15 +3,13 @@ body.admin {--bg:white;--panel:white;--rule:#e3e3eb;--link:#6637bb;--strip:#f3ef
 .admin header,.admin footer,.admin [hidden]{display:none!important}
 .admin .bar {position:sticky;top:0;z-index:5;border-bottom:1px solid var(--rule);min-height:62px}
 .admin h1 {font-size:22px}
-.admin .cms-nav {position:fixed;left:0;top:0;bottom:0;width:240px;overflow:auto;display:block;z-index:6;border-right:1px solid var(--rule);background:#fff;color:#363643;padding:0 10px 24px}
+.admin .cms-nav {position:fixed;left:0;top:0;bottom:0;width:240px;overflow:auto;scrollbar-width:thin;scrollbar-color:#d0c8e0 transparent;display:block;z-index:6;border-right:1px solid var(--rule);background:#fff;color:#363643;padding:0 10px 24px}
 .admin .cms-nav a,.cms-nav summary {display:block;padding:8px 12px;color:inherit;text-decoration:none;font-weight:500}
 .admin .cms-nav a:hover,.cms-nav summary:hover {background:#f6f5fb}
 .admin .cms-nav a.active {background:#f1eafd;color:#6423b4;font-weight:650}
-.cms-nav small {color:#7138b7;float:right;font-size:12px}
+.cms-nav small {color:#7138b7;font-size:12px}
 .cms-nav>small {display:block;float:none;margin:17px 12px 6px;color:#777683;letter-spacing:1.2px;text-transform:uppercase;font-weight:650;font-size:11px}
 .admin .cms-nav .clubname {padding:0 14px;margin:0 -10px 10px;border-bottom:1px solid var(--rule)}
-.tree summary {font-size:13px;display:list-item;padding:3px 18px 3px 28px;cursor:pointer}
-.admin .tree a {padding:3px 0 3px 45px;font-size:13px;color:#6235ab}
 .admin section {margin:0 0 16px;padding:24px;border-radius:6px;box-shadow:0 2px 4px #15243408}
 .admin section h2,.admin .manage>details>summary {font-size:19px;color:#292937;margin:0 0 17px;padding:0 0 15px;border-bottom:1px solid var(--rule)}
 .admin section.manage:has(>details:not([hidden])) {display:block}
@@ -61,10 +59,6 @@ html body.admin button:hover {background:#5521a9}
 .admin .cms-nav .clubname {height:62px}
 .clubname img{margin:0;filter:grayscale(1) brightness(.42)}
 .admin .clubname small{font:600 11px system-ui;letter-spacing:1.5px}
-.admin .tree{padding:3px 0;background:#faf9fd}
-.admin .tree summary{padding-left:34px;color:#454253}
-.admin .tree a:visited{color:#6235ab}
-.admin .tree summary small{color:#777683}
 #toggle-nav{display:none}
 .admin #dashboard {background:transparent;padding:0;border:none;box-shadow:none}
 .dash-head,.metrics,.logo-samples{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
@@ -234,7 +228,6 @@ html body.admin button:hover {background:#5521a9}
 /* Workspace navigation and controls */
 html.cms {scroll-padding-top:80px}
 .admin .cms-nav .nav-tree{border:0;margin:0;padding:0}
-.admin .nav-tree>summary{display:list-item;padding-left:42px;font-size:13px;color:#645c76}
 .admin summary{text-decoration:none}
 .admin .bar form{margin:0}
 .admin .bar svg{vertical-align:middle}
@@ -366,3 +359,60 @@ html body.admin .move-row:not(#theme){font:inherit;padding:4px 6px}
   .admin .section-tabs a{padding:4px 7px}
   .admin #tracks small{max-width:110px}
 }
+
+.admin .nav-tree > summary {margin:3px 4px;color:#62586f}
+.admin .nav-tree summary {
+  display:grid;
+  grid-template-columns:8px minmax(0,1fr) max-content;
+  align-items:start;
+  gap:7px;
+  padding:6px 8px;
+  list-style:none;
+  font-size:13px;
+  border-radius:5px;
+}
+.admin .nav-tree summary::-webkit-details-marker {display:none}
+.admin .nav-tree summary::before {
+  content:"";
+  width:5px;height:5px;
+  margin-top:.48em;
+  border:solid currentColor;
+  border-width:1px 1px 0 0;
+  transform:rotate(45deg);
+}
+.admin .nav-tree details[open] > summary::before,
+.admin .nav-tree[open] > summary::before {transform:rotate(135deg)}
+.admin .nav-tree .tree {
+  margin:2px 3px 8px;
+  padding:4px;
+  background:#f8f6fb;
+  border:1px solid #ece7f4;
+  border-radius:7px;
+}
+.admin .nav-tree .tree-row {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) max-content;
+  align-items:start;
+  gap:7px;
+  padding:5px 8px;
+  color:#524066;
+  font-size:13px;
+  border-radius:5px;
+}
+.admin .nav-tree small {
+  color:#6a6077;
+  font-variant-numeric:tabular-nums;
+  text-align:right;
+  white-space:nowrap;
+}
+.admin .nav-tree .tree-children {
+  margin:0 2px 4px 11px;
+  padding-left:5px;
+  border-left:1px solid #dfd5ec;
+}
+.admin .nav-tree .tree-row[aria-current] {
+  color:#6423b4;
+  font-weight:650;
+  background:#f0e7fc;
+}
+.admin .nav-tree .tree-formats > summary {color:#62586f;font-size:12px}
