@@ -794,6 +794,7 @@ class Portal(unittest.TestCase):
             200,
         )
         browser = self.client.get(endpoint + f"&mf={root}").json
+        self.assertEqual({d["section"] for d in browser["dirs"]}, {4})
         target = next(d["id"] for d in browser["dirs"] if d["name"] == "Жанры")
         ids = [f["id"] for f in browser["files"][:2]]
         self.assertEqual((len(browser["files"]), browser["total"]), (50, 55))
@@ -2663,3 +2664,38 @@ class Portal(unittest.TestCase):
                     "delete from music_dirs where id in (?,?) or (name='Тест Symbian' and section=3)",
                     (origin, target),
                 )
+
+    def test_application_card_developer_link_filters_the_catalog(self):
+        import directories
+
+        with connect() as db:
+            folder = directories.folder(db, ["Тест разработчика"], 2)
+            first = db.execute(
+                """insert into files(cat,title,ext,hash,bytes,info,developer)
+                   values(2,'Подходящая утилита','jar','test-app-developer-hit',2048,'', 'Test Studio')"""
+            ).lastrowid
+            db.execute(
+                """insert into files(cat,title,ext,hash,bytes,info)
+                   values(2,'Другая утилита','jar','test-app-developer-other',2048,'')"""
+            )
+        try:
+            for location in (None, folder):
+                with connect() as db:
+                    db.execute(
+                        "update files set music_dir=? where id=?", (location, first)
+                    )
+                for mode in ("h", "x"):
+                    with self.subTest(folder=location, version=mode):
+                        card = self.client.get(f"/f/{first}?v={mode}").text
+                        self.assertIsNotNone(
+                            match := re.search(r"dev=([a-f0-9]{16})", card)
+                        )
+                        results = self.client.get(f"/files?c=2&dev={match[1]}&v={mode}")
+                        self.assertEqual(results.status_code, 200)
+                        self.assertIn(f"/f/{first}", results.text)
+                        self.assertIn("Подходящая утилита", results.text)
+                        self.assertNotIn("Другая утилита", results.text)
+        finally:
+            with connect() as db:
+                db.execute("delete from files where hash like 'test-app-developer-%'")
+                db.execute("delete from music_dirs where id=?", (folder,))

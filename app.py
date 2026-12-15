@@ -972,7 +972,7 @@ GAME_SCREENS = "group_concat(distinct case when screen_source!='' then '≈'||si
 
 def game_tags(info, genre, raw, developer=""):
     facts = json.loads(raw) if raw else {}
-    vendor = (info.split(" · ") + [""])[1]
+    vendor = ((info or "").split(" · ") + [""])[1]
     names = (
         [developer]
         if developer
@@ -1100,7 +1100,7 @@ def software(f, versions, body, back, photos=(), shot=0, *, game=False):
     for v in versions[offset() : offset() + 12]:
         key = str(v["id"])
         jar = v["ext"] == "jar"
-        parts = v["info"].split(" · ")
+        parts = (v["info"] or "").split(" · ")
         builds.append(
             {
                 "link": asset("/d/" + key + "." + v["ext"]),
@@ -1120,6 +1120,7 @@ def software(f, versions, body, back, photos=(), shot=0, *, game=False):
         )
     expanded = request.args.get("full") == "1"
     description_link = ""
+    body = body or ""
     if len(body) > 240:
         options = {"shot": shot, "p": offset()}
         if not expanded:
@@ -1821,6 +1822,16 @@ def files():
         )
     if "c" in args:
         cat = need("select * from categories where id=?", args["c"])
+        developer = request.args.get("dev", "").strip()[:16]
+        if developer and cat["layout"] != "games":
+            args["dev"] = developer
+            g.db.create_function(
+                "developer_key",
+                2,
+                lambda name, info: digest(
+                    (name or ((info or "").split(" · ") + [""])[1]).strip().casefold()
+                )[:16],
+            )
         if set(args) == {"c"} and "browse" in request.args:
             return redirect(url("/files", c=cat["id"]), 302)
         if (
@@ -1896,19 +1907,6 @@ def files():
             return redirect(url("/folders", c=cat["id"]), 302)
     cond = []
     vals = []
-    if (
-        "c" in args
-        and cat["layout"] != "games"
-        and (developer := request.args.get("dev", "")[:16])
-    ):
-        args["dev"] = developer
-        g.db.create_function(
-            "developer_key",
-            2,
-            lambda name, info: digest(
-                (name or (info.split(" · ") + [""])[1]).strip().casefold()
-            )[:16],
-        )
     if args.get("ext", "").lower() == "jad":
         args["ext"] = "jar"
     if args.get("ext", "").lower() == "otb":
