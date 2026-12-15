@@ -712,3 +712,7 @@ html.gray {
 .song .good{color:#16702e}.song .bad{color:#ac2837}
 .dark .song .good{color:#91eea1}.dark .song .bad{color:#ffaeae}
 .book-search p{margin:0;padding:0;white-space:normal;max-width:100%}
+.theme-card .theme-cover {padding:10px 6px}
+.theme-cover img {height:auto;width:auto;max-height:220px}
+.theme-cover small {color:var(--muted)}
+.theme-placeholder img {image-rendering:pixelated}

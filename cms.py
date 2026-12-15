@@ -112,6 +112,12 @@ def images(db, field, i):
         db.execute(f"insert into pictures({field},data) values(?,?)", (i, data))
 
 
+def unpublish(db, key, digest):
+    db.execute("delete from files where id=?", (key,))
+    db.execute("delete from favorites where kind='file' and target=?", (key,))
+    g.setdefault("removed", []).append(digest)
+
+
 def access():
     return int(bool(request.form.get("restricted")))
 

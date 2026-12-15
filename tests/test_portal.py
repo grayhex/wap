@@ -2699,3 +2699,163 @@ class Portal(unittest.TestCase):
             with connect() as db:
                 db.execute("delete from files where hash like 'test-app-developer-%'")
                 db.execute("delete from music_dirs where id=?", (folder,))
+
+    def test_api_publishes_3gp_with_screenshots_and_deletes_it(self):
+        import hashlib
+
+        import directories
+        from catalog import ROOT
+
+        filename = "api-short.3gp"
+        raw = Path("seed/air.3gp").read_bytes() + b"\0\0\0\x10freeapi-clip"
+        digest = hashlib.sha256(raw).hexdigest()
+        with connect() as db:
+            folder = directories.folder(db, ["Видео из API"], 8)
+            wrong = directories.folder(db, ["Папка тем для теста"], 6)
+        api = "/api/catalog/v1"
+        client = self.client
+        headers = {"Authorization": "Bearer test-video-key"}
+
+        def upload(image, *, node=folder, video=raw):
+            return client.post(
+                api + "/videos",
+                headers=headers,
+                data={
+                    "video": (io.BytesIO(video), filename),
+                    "images": (io.BytesIO(image), "frame.jpg"),
+                    "folder": str(node),
+                    "title": "Короткий ролик",
+                    "body": "Вечерний эфир",
+                    "genre": "Приколы",
+                },
+            )
+
+        try:
+            frame = Path("seed/fog.jpg").read_bytes()
+            with patch.dict(os.environ, {"CATALOG_API_TOKEN": "test-video-key"}):
+                self.assertEqual(
+                    upload(frame, video=b"\0\0\0\x10ftyp3gp4bad").status_code, 400
+                )
+                self.assertEqual(upload(b"not an image").status_code, 400)
+                self.assertEqual(upload(frame, node=wrong).status_code, 400)
+                self.assertFalse((ROOT / digest).exists())
+                response = upload(frame)
+                self.assertEqual(response.status_code, 201, response.json)
+                video = response.json
+                key = video["id"]
+                self.assertEqual(response.headers["Location"], f"{api}/files/{key}")
+                self.assertEqual(
+                    (video["cat"], video["music_dir"], video["size"]),
+                    (8, folder, "176x144"),
+                )
+                self.assertEqual(video["body"], "Вечерний эфир")
+                self.assertEqual(len(video["screenshots"]), 1)
+                duplicate = upload(frame)
+                self.assertEqual(
+                    (duplicate.status_code, duplicate.json["id"]), (409, key)
+                )
+                self.assertTrue((ROOT / digest).exists())
+                for mode in ("h", "x"):
+                    card = client.get(f"/f/{key}?v={mode}")
+                    self.assertIn("Вечерний эфир", card.text)
+                    self.assertIn(video["screenshots"][0], card.text)
+                    self.assertIn("Скачать 3GP", card.text)
+                with client.get(f"/d/{key}.3gp") as download:
+                    self.assertEqual(download.data, raw)
+                    self.assertEqual(download.mimetype, "video/3gpp")
+                self.assertEqual(client.delete(f"{api}/files/{key}").status_code, 401)
+                self.assertEqual(
+                    client.delete(f"{api}/files/{key}", headers=headers).status_code,
+                    204,
+                )
+                self.assertEqual(
+                    client.delete(f"{api}/files/{key}", headers=headers).status_code,
+                    404,
+                )
+                self.assertEqual(client.get(video["screenshots"][0]).status_code, 404)
+                self.assertEqual(client.get(f"/d/{key}.3gp").status_code, 404)
+                self.assertFalse((ROOT / digest).exists())
+        finally:
+            with connect() as db:
+                db.execute("delete from files where hash=?", (digest,))
+                db.execute("delete from music_dirs where id in (?,?)", (folder, wrong))
+            (ROOT / digest).unlink(missing_ok=True)
+
+    def test_theme_cards_extract_embedded_previews_and_accept_manual_metadata(self):
+        import directories
+        from catalog import ROOT
+
+        self.admin()
+        archive = self.package_bytes(
+            {
+                "skin/theme_descriptor.xml": '<theme version="1.0" author="Studio"><wallpaper src="blue.png"/></theme>',
+                "skin/blue.png": Path("seed/dusk.png").read_bytes(),
+            }
+        )
+        result = self.post(
+            "/admin",
+            op="upload",
+            id=6,
+            kind=6,
+            preserve=1,
+            files=(io.BytesIO(archive), "style.nth"),
+        )
+        self.assertIn("Добавлено", result.text)
+        with connect() as db:
+            key, digest = db.execute(
+                "select id,hash from files where original_name='style.nth'"
+            ).fetchone()
+            node = directories.folder(
+                db, ["Nokia S40 (.nth)", "240x320 (Nokia 6300, 5310, 6233)"], 6
+            )
+            db.execute("update files set music_dir=? where id=?", (node, key))
+            seed = db.execute(
+                "select id from files where ext='thm' and cat=6 limit 1"
+            ).fetchone()[0]
+        try:
+            guest = app.test_client()
+            with guest.get(f"/theme-preview/{seed}") as preview:
+                self.assertEqual(preview.mimetype, "image/jpeg")
+            for mode in ("h", "x"):
+                html = guest.get(f"/f/{key}?v={mode}").text
+                for text in (
+                    "О теме",
+                    "Studio",
+                    "Версия формата",
+                    "Nokia 6300",
+                    "Скачать NTH",
+                    f"/theme-preview/{key}",
+                ):
+                    self.assertIn(text, html)
+            with guest.get(f"/theme-preview/{key}") as preview:
+                self.assertEqual(preview.status_code, 200)
+                with Image.open(io.BytesIO(preview.data)) as frame:
+                    self.assertLessEqual(max(frame.size), 220)
+            response = self.post(
+                "/admin",
+                op="edit",
+                id=key,
+                stay=1,
+                title="Проверка оформления",
+                developer="Автор из CMS",
+                variant="2.1",
+                size="240×320",
+                body="Описание оформления",
+                pictures=(io.BytesIO(Path("seed/fog.jpg").read_bytes()), "shot.jpg"),
+            )
+            self.assertEqual(response.status_code, 303)
+            body = guest.get(f"/f/{key}?v=x").text
+            for text in (
+                "Автор из CMS",
+                "2.1",
+                "240x320",
+                "Описание оформления",
+                "/image/",
+            ):
+                self.assertIn(text, body)
+            self.assertNotIn(f"/theme-preview/{key}", body)
+            self.assertNotIn(f"/theme-preview/{key}", guest.get(f"/f/{key}?v=w").text)
+        finally:
+            with connect() as db:
+                db.execute("delete from files where id=?", (key,))
+            (ROOT / digest).unlink(missing_ok=True)

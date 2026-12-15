@@ -32,3 +32,4 @@ reader/build.sh
 !directories.py
 !applications.json
 !collections_map.py
+!theme_preview.py

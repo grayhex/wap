@@ -84,6 +84,54 @@ def run_video(command, args, timeout):
         raise BadRequest("Не удалось прочитать или преобразовать ролик") from e
 
 
+def inspect_3gp(raw):
+    # Probe a local 3GP container in the same bounded subprocess lane as conversion.
+    if len(raw) < 16 or raw[4:8] != b"ftyp":
+        raise BadRequest("Нужен готовый файл 3GP")
+    if not _video_slot.acquire(blocking=False):
+        raise BadRequest("Уже обрабатывается видео. Повторите позже")
+    try:
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work, "upload.3gp")
+            source.write_bytes(raw)
+            output = run_video(
+                "ffprobe",
+                [
+                    "-protocol_whitelist",
+                    "file",
+                    "-f",
+                    "mov",
+                    "-of",
+                    "json",
+                    "-show_entries",
+                    "stream=codec_type,codec_name,width,height:format_tags=major_brand",
+                    "-i",
+                    str(source),
+                ],
+                10,
+            )
+        report = json.loads(output)
+        brand = report.get("format", {}).get("tags", {}).get("major_brand", "")
+        streams = report.get("streams", [])
+        video = next(
+            (stream for stream in streams if stream.get("codec_type") == "video"), {}
+        )
+        width, height = video.get("width", 0), video.get("height", 0)
+        if not brand.startswith(("3gp", "3gr", "3gs", "3ge", "3gg")) or not (
+            0 < width <= 4096 and 0 < height <= 4096 and width * height <= 4096 * 2160
+        ):
+            raise BadRequest("Нужен контейнер 3GP с видеопотоком")
+        codecs = [video.get("codec_name", "").upper()]
+        audio = next(
+            (stream for stream in streams if stream.get("codec_type") == "audio"), {}
+        )
+        if audio.get("codec_name"):
+            codecs.append(audio["codec_name"].upper())
+        return f"{width}x{height}", " · ".join(filter(None, codecs))
+    finally:
+        _video_slot.release()
+
+
 def convert(stream, ext, profile):
     # One transcoder per worker. Leave other HTTP threads free for the portal.
     if not _video_slot.acquire(blocking=False):
