@@ -109,6 +109,10 @@ def init():
   create table if not exists attempts(ip,at);
   create table if not exists articles(id integer primary key autoincrement,tag,title,body);
   create table if not exists books(id integer primary key autoincrement,title text,author text,hash text unique);
+  create table if not exists book_sources(
+    book integer primary key references books on delete cascade,
+    fb2 blob not null, annotation text not null, language text not null, year text not null
+  );
   create table if not exists pages(book integer references books on delete cascade,num integer,body text,primary key(book,num)) without rowid;
   create table if not exists favorites(owner integer references users on delete cascade, kind text, target integer, pos integer default 0, unique(owner,kind,target));
   create table if not exists messages(id integer primary key,sender integer references users on delete cascade,recipient integer references users on delete cascade,body text,created default current_timestamp,seen integer default 0);
@@ -685,6 +689,13 @@ def page(title, rows=(), note="", form=None, **data):
                 ("Поиск", url("/search", c=scope["id"]) if scope else url("/search"))
             )
 
+    if g.v != "w" and request.endpoint in ("library", "book_card"):
+        data["catalog_nav"] = [("Загрузки", url("/files"))]
+        if request.endpoint == "book_card" or any(
+            key in request.args for key in ("by", "q", "author", "folder")
+        ):
+            data["catalog_nav"].append(("Библиотека", url("/books")))
+
     data["custom_logo"] = bool(one("select 1 from settings where key='logo_h'"))
     if (
         request.endpoint == "detail"
@@ -755,10 +766,14 @@ def page(title, rows=(), note="", form=None, **data):
             and not data.get("game_cat")
             and not data.get("thumbs")
         ):
-            data["icons"] = [28] + [
-                c["id"] if c["id"] <= 8 else 28
-                for c in categories()[offset() : offset() + 16]
-            ]
+            data["icons"] = (
+                [28]
+                + ([21] if offset() == 0 and data.get("directory_menu") else [])
+                + [
+                    c["id"] if c["id"] <= 8 else 28
+                    for c in categories()[max(0, offset() - 1) : offset() + 16]
+                ]
+            )
         elif request.path == "/community":
             data["icons"] = [9, 10, 25, 11]
         elif g.v == "x" and data.get("catalog"):
@@ -818,6 +833,10 @@ def categories():
         case when layout='games' then count(distinct case when ext='jar' then genre||char(0)||fold(title)||char(0)||publisher(info) end)
         else count(files.id) end n from categories left join files on cat=categories.id group by categories.id"""
     ).fetchall()
+
+
+def count_books():
+    return one("select count(*) from books")[0]
 
 
 def catrows(cats):
@@ -1002,7 +1021,7 @@ def back_link():
         return (
             url("/books")
             if path != "/books" or any(k in request.args for k in ("author", "by", "q"))
-            else url()
+            else url("/files")
         )
     if path == "/folders" and request.args.get("ext"):
         return url("/folders", c=request.args.get("c"))
@@ -1311,19 +1330,16 @@ def game_detail(f):
 def home():
     cats = categories()
     total = sum(c["n"] for c in cats)
-    counts = {
-        table: one("select count(*) from " + table)[0]
-        for table in ("articles", "books")
-    }
+    counts = {"articles": one("select count(*) from articles")[0]}
+    book_count = count_books()
     channels = streams()
     panel = front(channels)
     community = community_menu()
     links = [
-        (f"Загрузки [{total}]", url("/files")),
+        (f"Загрузки [{total + book_count}]", url("/files")),
         ("Новинки", url("/files", sort="new")),
         ("Поиск", url("/search")),
         (f"Сервисы [{len(TOOLS)}]", url("/tools")),
-        (f"Книги [{counts['books']}]", url("/books")),
         (f"Журнал [{counts['articles']}]", url("/journal")),
         (f"Ленты [{sum(c[2] for c in channels)}]", url("/feeds")),
     ]
@@ -1336,8 +1352,8 @@ def home():
         links.append(("Разделы", url("/sections")))
     if g.ticket and g.v == "w":
         if request.args.get("rest"):
-            return page("Меню", links[2:7] + links[8:], rest=True)
-        links = links[:2] + [links[7], ("Ещё разделы", url(rest=1))]
+            return page("Меню", links[2:6] + links[7:], rest=True)
+        links = links[:2] + [links[6], ("Ещё разделы", url(rest=1))]
     return page(
         "GPRS club",
         links,
@@ -1350,7 +1366,6 @@ def home():
             "new",
             "find",
             "tools",
-            "book",
             "news",
             "feed",
             "talk",
@@ -1360,8 +1375,9 @@ def home():
         else [],
         logo_count=one("select count(*) from operators")[0],
         counts=counts,
+        book_count=book_count,
         channels=channels,
-        total=total,
+        total=total + book_count,
         tools_count=len(TOOLS),
         java=next((c for c in cats if c["id"] == 1), None),
         community=community,
@@ -1880,14 +1896,31 @@ def files():
         if request.args.get(k, "").strip()
     }
     cats = categories()
+    if args.get("c") == "books":
+        return redirect(
+            url(
+                "/books",
+                **{
+                    k: request.args[k]
+                    for k in ("by", "q", "author", "letter", "folder", "node", "p")
+                    if k in request.args
+                },
+            ),
+            302,
+        )
     if (
         not args
-        and g.v != "h"
         and "all" not in request.args
         and ("p" not in request.args or "menu" in request.args)
     ):
-        n = 5 if g.v == "w" else 16
+        n = {"w": 5, "x": 16, "h": 24}[g.v]
+        start = offset()
         highlights = featured_categories()
+        entries = [
+            (f"Библиотека [{count_books()}]", url("/books")),
+            *catrows(cats),
+        ]
+        shown = entries[start : start + n]
         return page(
             "Загрузки",
             more(
@@ -1896,21 +1929,31 @@ def files():
                         f"Все файлы [{sum(c['builds'] for c in cats)}]",
                         url("/files", all=1),
                     ),
-                    *catrows(cats[offset() : offset() + n]),
+                    *shown,
                 ],
-                cats[offset() :],
+                entries[start:],
                 n,
                 {"menu": 1},
             ),
             menu_highlights={
-                url("/files", c=c["id"])
-                for c in cats[offset() : offset() + n]
-                if c["id"] in highlights
+                url("/files", c=c["id"]) for c in cats if c["id"] in highlights
             },
+            directory_menu=True,
+            topics={
+                **{url("/files", c=c["id"]): "folder" for c in cats},
+                url("/books"): "folder",
+            }
+            if g.v == "h"
+            else None,
             custom_icons={
-                url("/files", c=c["id"]): asset(f"/catalog-icon/sections/{c['id']}.png")
-                for c in cats[offset() : offset() + n]
-                if c["has_icon"]
+                url("/books"): "/static/reader.png",
+                **{
+                    url("/files", c=c["id"]): asset(
+                        f"/catalog-icon/sections/{c['id']}.png"
+                    )
+                    for c in cats
+                    if c["has_icon"]
+                },
             },
         )
     if "c" in args:
@@ -2824,7 +2867,7 @@ def member():
 
 
 TARGETS = {
-    "book": ("books", "/book/"),
+    "book": ("books", "/books/"),
     "file": ("files", "/f/"),
     "article": ("articles", "/read/"),
 }
@@ -2900,16 +2943,16 @@ def favorites():
     uid = member()
     n = 4 if g.v == "w" else 20
     saved = sql(
-        "select kind,target,pos from favorites where owner=? order by rowid desc limit ? offset ?",
+        "select kind,target from favorites where owner=? order by rowid desc limit ? offset ?",
         uid,
         n + 1,
         offset(),
     ).fetchall()
     rows = []
-    for kind, i, pos in saved[:n]:
+    for kind, i in saved[:n]:
         table, path = TARGETS[kind]
         title = need("select title from " + table + " where id=?", i)[0]
-        rows.append((title[:55], url(path + str(i), **({"pos": pos} if pos else {}))))
+        rows.append((title[:55], url(path + str(i))))
     return page(
         "Избранное",
         more(rows, saved, n, {}) + [("Кабинет", url("/account"))],
@@ -3129,32 +3172,64 @@ def library():
 
 @app.get("/books/<int:i>")
 def book_card(i):
-    b = need("select * from books where id=?", i)
-    n = one("select sum(length(body)) from pages where book=?", i)[0]
-    rows = [("Читать онлайн", url("/book/" + str(i)))]
-    note = (b["author"] or "Без автора") + f" · {n} знаков"
-    if g.v != "w":
-        rows += [
-            ("Скачать книгу JAR", f"/books/{i}.jar"),
-            ("Установить через JAD", f"/books/{i}.jad"),
-        ]
-        note += (
-            ". Java ME · MIDP 2.0, CLDC 1.1. Без интернета. 5 — меню, 7/9 — страницы."
-        )
-    if b["author"]:
+    book = need("select id,title,author,collection,music_dir from books where id=?", i)
+    length = one("select coalesce(sum(length(body)),0) from pages where book=?", i)[0]
+    source = one("select annotation,language,year from book_sources where book=?", i)
+    formats = [("TXT", asset(f"/books/{i}.txt"))]
+    if source:
+        formats.append(("FB2", asset(f"/books/{i}.fb2")))
+    jar = asset(f"/books/{i}.jar")
+    jad = asset(f"/books/{i}.jad")
+    parent = (
+        url("/books", by="folders", node=book["music_dir"])
+        if book["music_dir"]
+        else url("/books")
+    )
+    rows = []
+    if g.v == "w":
+        rows.extend(("Скачать " + fmt, href) for fmt, href in formats)
+        rows.extend([("Приложение с книгой (JAR)", jar), ("Установить через JAD", jad)])
+    if book["author"]:
         rows.append(("Книги автора", url("/books", author=i)))
-    if b["music_dir"]:
-        rows.append(("К папке", url("/books", by="folders", node=b["music_dir"])))
     rows += star_link("book", i)
-    rows.append(("В библиотеку", url("/books")))
-    return page(b["title"], rows, note, icons=[5, 1, 2, 11, 7, 5] if g.v == "x" else [])
+    rows.append(("К папке" if book["music_dir"] else "В библиотеку", parent))
+    return page(
+        book["title"][:45] if g.v == "w" else book["title"],
+        rows,
+        f"{book['author'] or 'Без автора'} · {length} знаков" if g.v == "w" else "",
+        book_card=book,
+        book_length=length,
+        book_source=source,
+        book_formats=formats,
+        book_jar=jar,
+        book_jad=jad,
+        back=parent,
+    )
 
 
 @app.get("/books/<int:i>.<ext>")
 def book_download(i, ext):
-    if ext not in ("jar", "jad"):
+    if ext not in ("jar", "jad", "txt", "fb2"):
         abort(404)
+    if ext == "fb2":
+        data = need("select fb2 from book_sources where book=?", i)[0]
+        return send_file(
+            io.BytesIO(data),
+            mimetype="application/x-fictionbook+xml",
+            as_attachment=True,
+            download_name=f"book-{i}.fb2",
+        )
     b = need("select * from books where id=?", i)
+    if ext == "txt":
+        data = "".join(
+            row[0] for row in sql("select body from pages where book=? order by num", i)
+        ).encode("utf-8")
+        return send_file(
+            io.BytesIO(data),
+            mimetype="text/plain",
+            as_attachment=True,
+            download_name=f"book-{i}.txt",
+        )
     data = midlet.build(g.db, b)
     if ext == "jad":
         data = (
@@ -3170,68 +3245,13 @@ def book_download(i, ext):
 
 @app.get("/book/<int:i>")
 def book(i):
-    title, author = need("select title,author from books where id=?", i)
-    length = one("select count(*) from pages where book=?", i)[0]
-    step = {"w": 1, "x": 4, "h": 10}[g.v]
-    pos = request.args.get("pos", 0, int)
-    if pos < 0 or pos >= length:
-        abort(404)
-    body = "".join(
-        row[0]
-        for row in sql(
-            "select body from pages where book=? and num>=? order by num limit ?",
-            i,
-            pos,
-            step,
-        )
-    )
-    rows = []
-    if pos + step < length:
-        rows.append(("Дальше", url(request.path, pos=pos + step)))
-    if pos:
-        rows.append(("Назад", url(request.path, pos=max(0, pos - step))))
-    if g.user:
-        mark = one(
-            "select pos from favorites where owner=? and kind='book' and target=?",
-            member(),
-            i,
-        )
-        if mark and mark[0] != pos:
-            rows.append(("К закладке", url(request.path, pos=mark[0])))
-        rows.append(("Заложить", url(f"/mark/{i}/{pos}")))
-        if mark:
-            rows += star_link("book", i)
-    rows.append(("О книге" if g.v == "w" else "О книге и JAR", url("/books/" + str(i))))
-    rows.append(("Библиотека", url("/books")))
-    caption = title + (" · " + author if not pos and author else "")
-    return page(
-        f"{caption[:28] if g.v == 'w' else caption} [{pos + 1}/{length}]",
-        rows,
-        body,
-        reader=True,
-    )
+    need("select 1 from books where id=?", i)
+    return redirect(url(f"/books/{i}"), 301)
 
 
-@app.route("/mark/<int:i>/<int:pos>", methods=["GET", "POST"])
+@app.get("/mark/<int:i>/<int:pos>")
 def mark(i, pos):
-    uid = member()
-    need("select 1 from pages where book=? and num=?", i, pos)
-    back = url("/book/" + str(i), pos=pos)
-    if request.method == "POST":
-        sql(
-            """insert into favorites(owner,kind,target,pos) values(?,'book',?,?)
-            on conflict(owner,kind,target) do update set pos=excluded.pos""",
-            uid,
-            i,
-            pos,
-        )
-        return redirect(back, 303)
-    return page(
-        "Закладка",
-        [("Назад", back)],
-        f"Сохранить в избранном с позиции {pos + 1}?",
-        ("Сохранить", [], request.path),
-    )
+    return book(i)
 
 
 @app.route("/admin", methods=["GET", "POST"])

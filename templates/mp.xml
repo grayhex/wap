@@ -30,7 +30,7 @@ p.sub a{color:#{{bar if g.skin!='dark' else 'c3e4ff'}}}
 .quick{background:#{{tint}};text-align:center;line-height:1.25;padding:2px 0}
 .sky{background:#{{tint}}{% if graphics and g.skin=='red' %} url(/static/mist.png) repeat-x{% endif %};border-bottom:1px solid #{{line}};padding:2px 0}
 .club{padding:3px 0{% if graphics and g.skin=='red' %};background:#{{bg}} url(/static/corner.png) no-repeat right top{% endif %}}
-{% if game_cat or game_rows or media_rows or software or topics or tracks or track %}.gc-row{clear:both;overflow:hidden;padding:4px;word-wrap:break-word}.gc-preview{float:left;margin:1px 6px 1px 0}.gc-row span{color:#{{muted}}}.gc-row img,.sub img,.software img{vertical-align:middle}.gc-meta{background:#{{tint}};border-bottom:1px solid #{{line}}}.software .gc-desc{padding:4px;line-height:1.35}.software .gc-download{background:#256c42;color:#fff}{% endif %}
+{% if game_cat or game_rows or media_rows or software or topics or tracks or track or book_card %}.gc-row{clear:both;overflow:hidden;padding:4px;word-wrap:break-word}.gc-preview{float:left;margin:1px 6px 1px 0}.gc-row span{color:#{{muted}}}.gc-row img,.sub img,.software img{vertical-align:middle}.gc-meta{background:#{{tint}};border-bottom:1px solid #{{line}}}.software .gc-desc{padding:4px;line-height:1.35}.software .gc-download{background:#256c42;color:#fff}{% endif %}
 .theme-cover img{max-width:96%;height:auto}.theme-cover small{color:#{{muted}}}.theme-placeholder img{margin:4px 0}.song{word-wrap:break-word}.song .good{color:#{{'91eea1' if g.skin=='dark' else '16702e'}}}.song .bad{color:#{{'ffaeae' if g.skin=='dark' else 'ac2837'}}}
 p.sub a:focus,.featured a:focus{background:#{{bar}};color:white;text-decoration:underline}
 .composer code{font-family:monospace;font-size:medium;white-space:nowrap}.composer-keys small{display:block;color:#{{muted}}}.nokia-link{font-weight:bold}
@@ -40,6 +40,7 @@ p.sub a:focus,.featured a:focus{background:#{{bar}};color:white;text-decoration:
 {% else %}<p class="bar">{% with name, count = title|split_count %}{{name|xmltext}}{% if count %} <span class="bar-count">{{count}}</span>{% endif %}{% endwith %}</p>
 {% include 'catalog-nav.html' %}
 {% if track %}{% include 'track.html' %}{% endif %}
+{% if book_card %}{% include 'book-card.html' %}{% endif %}
 {% if nokia %}{% include "nokia.html" %}{% endif %}
 {% include 'gallery.html' %}
 {% include 'extras.html' %}
@@ -58,7 +59,7 @@ p.sub a:focus,.featured a:focus{background:#{{bar}};color:white;text-decoration:
 
 {% for label,href in rows %}
 {% if shelf and loop.index==shelf_start %}<p class="sub">Книги</p>{% endif %}
-{% if topics is defined or (game_rows and href in game_rows) or (media_rows and href in media_rows) %}
+{% if (topics is defined and topics is not none) or (game_rows and href in game_rows) or (media_rows and href in media_rows) %}
 {% set row_index=loop.index %}{% include 'catalog-row.html' %}
 {% else %}<div class="line">{% if graphics and custom_icons and href in custom_icons %}<img src="{{custom_icons[href]}}" alt=""/> {% elif graphics and request.path=='/books'  and not alphabet %}<img src="/static/reader.png" alt=""/> {% elif graphics and icons and loop.index<=icons|length %}<img src="/static/i{{icons[loop.index0]}}.png?r=3" alt=""/> {% elif graphics and thumbs and href in thumbs %}<img src="{{thumbs[href]}}" width="32" {% if fixed is sameas true or href in fixed %}height="32"{% endif %} alt=""/> {% else %}· {% endif %}<a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{% with name, count = label|split_count if catalog_nav else (label, "") %}{{name|xmltext}}{% if count %} <span class="entry-count">{{count}}</span>{% endif %}{% endwith %}</a></div>
 {% endif %}

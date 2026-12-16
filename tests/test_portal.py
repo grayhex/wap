@@ -1897,7 +1897,7 @@ class Portal(unittest.TestCase):
             if v == "h":
                 continue
             images = ET.fromstring(home.data).findall(".//{*}img")
-            self.assertGreaterEqual(len(images), 9 if v == "w" else 10)
+            self.assertGreaterEqual(len(images), 8 if v == "w" else 10)
             for image in images:
                 response = self.client.get(image.attrib["src"])
                 self.assertEqual(response.status_code, 200)
@@ -1973,7 +1973,7 @@ class Portal(unittest.TestCase):
         body = "Первая строка\n" + ("Солнце вышло из-за туч. " * 250) + "Конец."
         self.assertEqual("".join(chunks(body)), body)
         raw = body.encode("cp1251")
-        fb2 = """<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info><book-title>Туман</book-title><author><first-name>Иван</first-name></author></title-info></description><body><section><p>Тест <emphasis>книги</emphasis>.</p></section></body></FictionBook>""".encode()
+        fb2 = """<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"><description><title-info><book-title>Туман</book-title><author><first-name>Иван</first-name></author><annotation><p>Короткий рассказ</p></annotation><lang>ru</lang></title-info></description><body><section><p>Тест <emphasis>книги</emphasis>.</p></section></body></FictionBook>""".encode()
         files = [
             (io.BytesIO(raw), "Заря.txt"),
             (io.BytesIO(body.encode()), "repeat.txt"),
@@ -1986,14 +1986,23 @@ class Portal(unittest.TestCase):
         with connect() as db:
             i = db.execute("select id from books where title='Заря'").fetchone()[0]
         self.assertIn("Туман", self.client.get("/books?q=ИВАН").text)
-        self.assertIn("Тест книги.", self.client.get(f"/book/{i + 1}").text)
+        book_id = i + 1
+        self.assertEqual(self.client.get(f"/books/{book_id}.fb2").data, fb2)
+        card = self.client.get(f"/books/{book_id}?v=h").text
+        self.assertIn("Короткий рассказ", card)
+        self.assertIn("Скачать приложение с книгой", card)
+        text = self.client.get(f"/books/{book_id}.txt")
+        self.assertEqual(text.text, "Тест книги.")
+        self.assertIn("attachment", text.headers["Content-Disposition"])
+        self.assertEqual(self.client.get(f"/books/{i}.txt").text, body)
+        self.assertEqual(self.client.get(f"/books/{i}.fb2").status_code, 404)
         self.post("/admin", op="book", id=i, title="Заря", author="Лев")
         admin = self.client
         self.client = app.test_client()
         self.register()
         self.client.get("/account")
-        self.post(f"/mark/{i}/2")
-        self.assertIn("pos=2", self.client.get("/favorites").text)
+        self.post(f"/star/book/{i}")
+        self.assertIn(f"/books/{i}?", self.client.get("/favorites").text)
         pin = re.search("[0-9]{8}", self.post("/pin").text)[0]
         phone = app.test_client()
         token = re.search(
@@ -2004,16 +2013,22 @@ class Portal(unittest.TestCase):
                 "/account",
                 "/favorites",
                 "/books",
-                f"/book/{i}",
+                f"/books/{i}",
                 "/mail",
                 "/community",
-                f"/mark/{i}/2",
             ):
                 r = phone.get(f"{path}?v={v}&s={token}")
                 self.assertEqual(r.status_code, 200)
                 ET.fromstring(r.data)
-            self.assertIn("pos=2", phone.get(f"/favorites?v={v}&s={token}").text)
-        self.assertEqual(self.client.get(f"/book/{i}?pos=-1").status_code, 404)
+            self.assertIn(f"/books/{i}?", phone.get(f"/favorites?v={v}&s={token}").text)
+            self.assertIn('href="/books?', phone.get(f"/files?v={v}&s={token}").text)
+        self.assertIn("/books?", self.client.get("/files?v=h").text)
+        self.assertTrue(
+            self.client.get(f"/book/{i}?pos=2&v=h").location.startswith(f"/books/{i}?")
+        )
+        self.assertTrue(
+            self.client.get(f"/mark/{i}/2?v=h").location.startswith(f"/books/{i}?")
+        )
         self.client = admin
         for book in (i, i + 1):
             self.post("/admin", op="unbook", id=book)
@@ -2052,13 +2067,13 @@ class Portal(unittest.TestCase):
                     self.assertLess(len(response.data), 1400)
                 return response.text
 
-            self.assertIn("По авторам [31]", get(""))
-            self.assertIn("По названиям [302]", get(""))
-            self.assertIn("А [30]", get("by=author"))
-            self.assertIn("Т [300]", get("by=title"))
+            self.assertIn("По авторам [31]", visible_text(get("")))
+            self.assertIn("По названиям [302]", visible_text(get("")))
+            self.assertIn("А [30]", visible_text(get("by=author")))
+            self.assertIn("Т [300]", visible_text(get("by=title")))
             self.assertIn("Том 014", get("by=title&letter=Т&p=14"))
             r = get("by=author&letter=Ё")
-            self.assertIn("Ёжов Илья [2]", r)
+            self.assertIn("Ёжов Илья [2]", visible_text(r))
             author = re.search(r"author=(\d+)", r)[1]
             r = get("author=" + author)
             self.assertLess(r.index("Арбуз"), r.index("Яблоки"))
@@ -2084,12 +2099,10 @@ class Portal(unittest.TestCase):
         card = f"/books/{i}"
         for v in "hwx":
             r = self.client.get(f"{card}?v={v}")
-            if v == "w":
-                self.assertNotIn("JAR", r.text)
-            else:
-                self.assertIn(card + ".jar", r.text)
-                self.assertIn(card + ".jad", r.text)
-            self.assertIn(f"/book/{i}?", r.text)
+            for ext in (".jar", ".jad", ".txt"):
+                self.assertIn(card + ext, r.text)
+            self.assertNotIn("Читать онлайн", r.text)
+            self.assertNotIn(f"/book/{i}?", r.text)
             if v != "h":
                 ET.fromstring(r.data)
         with patch.dict(os.environ, DOMAIN="gprs-club.ru"):

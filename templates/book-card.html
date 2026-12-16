@@ -1,0 +1,35 @@
+{% if g.v=='h' %}
+<div class="book-card">
+<div class="book-identity">
+<div class="book-emblem" aria-hidden="true"><img src="/static/reader.png" width="32" height="32" alt=""></div>
+<div>
+<h1>{{book_card.title}}</h1>
+<p class="book-author">{{book_card.author or 'Автор не указан'}}</p>
+</div>
+</div>
+<dl class="book-facts">
+{% if book_card.collection %}<div><dt>Коллекция</dt><dd>{{book_card.collection}}</dd></div>{% endif %}
+{% if book_source and book_source.year %}<div><dt>Год издания</dt><dd>{{book_source.year}}</dd></div>{% endif %}
+{% if book_source and book_source.language %}<div><dt>Язык</dt><dd>{{{'ru':'Русский','en':'Английский','uk':'Украинский'}.get(book_source.language|lower, book_source.language)}}</dd></div>{% endif %}
+<div><dt>Объём текста</dt><dd>{{'{:,}'.format(book_length)|replace(',', ' ')}} знаков</dd></div>
+</dl>
+{% if book_source and book_source.annotation %}<p class="book-annotation">{{book_source.annotation}}</p>{% endif %}
+<div class="book-downloads">
+<div><h2>Скачать файл книги</h2><div class="book-actions">
+{% for fmt,href in book_formats %}<a class="ui-button" href="{{href}}">{{fmt}}</a>{% endfor %}
+</div></div>
+<div><h2>Скачать приложение с книгой</h2><div class="book-actions">
+<a class="ui-button primary" href="{{book_jar}}">JAR</a> <a class="ui-button" href="{{book_jad}}">JAD</a>
+</div><small>Java ME · MIDP 2.0 · CLDC 1.1</small></div>
+</div>
+</div>
+{% else %}
+<div class="software">
+<p class="gc-meta">{% if graphics %}<img src="/static/reader.png" width="16" height="16" alt=""/> {% endif %}<b>{{(book_card.author or 'Автор не указан')|xmltext}}</b><br/>
+{{book_length}} знаков{% if book_source and book_source.year %} · {{book_source.year|xmltext}}{% endif %}{% if book_source and book_source.language %} · {{book_source.language|xmltext}}{% endif %}
+{% if book_card.collection %}<br/>{{book_card.collection|xmltext}}{% endif %}</p>
+{% if book_source and book_source.annotation %}<p class="gc-desc">{{book_source.annotation|xmltext}}</p>{% endif %}
+<p class="sub">Скачать файл книги</p><p class="gc-desc">{% for fmt,href in book_formats %}<a href="{{href}}"><b>{{fmt}}</b></a>{{' · ' if not loop.last}}{% endfor %}</p>
+<p class="sub">Скачать приложение с книгой</p><p class="gc-desc"><a href="{{book_jar}}"><b>JAR</b></a> · <a href="{{book_jad}}">JAD</a><br/>MIDP 2.0 · CLDC 1.1</p>
+</div>
+{% endif %}
