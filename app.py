@@ -223,6 +223,17 @@ def init():
                 "create table folder_icons(id integer primary key references music_dirs(id) on delete cascade, data blob not null)"
             )
             db.execute("pragma user_version=21")
+        if db.execute("pragma user_version").fetchone()[0] < 22:
+            db.execute(
+                "insert into articles(tag,title,body) values('nokia-composer',?,?)",
+                (
+                    "Как набрать мелодию в Nokia Composer",
+                    (Path(__file__).parent / "seed/nokia-composer.txt").read_text(
+                        encoding="utf-8"
+                    ),
+                ),
+            )
+            db.execute("pragma user_version=22")
         feeds.export(db)
 
 
@@ -620,7 +631,13 @@ def xml(s):
     return escape(s.replace("$", "$$") if g.v == "w" else s)
 
 
+def split_count(label):
+    match = re.fullmatch(r"(.*) (\[\d+\])", label)
+    return match.groups() if match else (label, "")
+
+
 app.jinja_env.filters["xmltext"] = xml
+app.jinja_env.filters["split_count"] = split_count
 app.jinja_env.globals.update(
     u=url,
     kb=lambda size: kb(size),
@@ -790,6 +807,11 @@ def catalog_icon(kind, key):
     return Response(row[0], mimetype="image/png")
 
 
+def featured_categories():
+    row = one("select value from settings where key='featured_categories'")
+    return {int(v) for v in row[0].split(",") if v.isdecimal()} if row else {1, 4, 5}
+
+
 def categories():
     return sql(
         """select categories.*,exists(select 1 from section_icons i where i.id=categories.id) has_icon,count(files.id) builds, count(case when ext='jar' then 1 end) jars,
@@ -799,7 +821,7 @@ def categories():
 
 
 def catrows(cats):
-    return [(f"{c['name']} ({c['n']})", url("/files", c=c["id"])) for c in cats]
+    return [(f"{c['name']} [{c['n']}]", url("/files", c=c["id"])) for c in cats]
 
 
 def room_count(room):
@@ -1320,6 +1342,7 @@ def home():
         "GPRS club",
         links,
         home=True,
+        featured_categories=featured_categories(),
         icons=["get", "new", "talk", "sections"]
         if g.ticket and g.v == "w"
         else [
@@ -1864,6 +1887,7 @@ def files():
         and ("p" not in request.args or "menu" in request.args)
     ):
         n = 5 if g.v == "w" else 16
+        highlights = featured_categories()
         return page(
             "Загрузки",
             more(
@@ -1878,6 +1902,11 @@ def files():
                 n,
                 {"menu": 1},
             ),
+            menu_highlights={
+                url("/files", c=c["id"])
+                for c in cats[offset() : offset() + n]
+                if c["id"] in highlights
+            },
             custom_icons={
                 url("/files", c=c["id"]): asset(f"/catalog-icon/sections/{c['id']}.png")
                 for c in cats[offset() : offset() + n]
@@ -2102,6 +2131,10 @@ def composer(i):
     rows = [("К мелодии", card)]
     if not score:
         return page("Код для Nokia", rows, error, back=card)
+    guide = one(
+        "select id from articles where tag='nokia-composer' order by id limit 1"
+    )
+    guide_url = url(f"/read/{guide[0]}") if guide else url("/journal")
     if g.v == "w":
         size = 5
         last = (len(score.pairs) - 1) // size
@@ -2113,6 +2146,7 @@ def composer(i):
             nokia_pairs=score.pairs[part * size : (part + 1) * size],
             nokia_position=part * size,
             nokia_help=help_page,
+            nokia_guide=guide_url,
             nokia_prev=url(f"/f/{i}/nokia", p=part - 1) if part else None,
             nokia_next=url(f"/f/{i}/nokia", p=part + 1) if part < last else None,
             nokia_toggle=url(
@@ -2126,6 +2160,7 @@ def composer(i):
         nokia_pairs=score.pairs,
         nokia_title=f["title"],
         nokia_models=nokia_composer.MODELS,
+        nokia_guide=guide_url,
         back=card,
     )
 
@@ -3297,6 +3332,14 @@ def admin():
     if request.method == "POST":
         op = value("op")
         i = request.form.get("id", type=int)
+        if op == "featured_categories":
+            selected = set(request.form.getlist("featured"))
+            ids = [str(c["id"]) for c in categories() if str(c["id"]) in selected]
+            sql(
+                "insert or replace into settings values('featured_categories',?)",
+                ",".join(ids),
+            )
+            return redirect("/admin?cv=menu#categories", 303)
         if op == "sorting":
             for section, choices in [
                 (c["id"], sections.SORTS) for c in categories()
@@ -3307,7 +3350,7 @@ def admin():
                     if order not in choices:
                         abort(400)
                     sql("insert or replace into settings values(?,?)", key, order)
-            return redirect("/admin#categories", 303)
+            return redirect("/admin?cv=sort#categories", 303)
         if op == "subcategory":
             need("select id from categories where id=?", i)
             name = value("name", 40)
@@ -3316,7 +3359,7 @@ def admin():
                 sql("update files set genre=? where cat=? and genre=?", name, i, old)
                 sql("delete from subcategories where cat=? and name=?", i, old)
             sql("insert or ignore into subcategories values(?,?)", i, name)
-            return redirect("/admin#categories", 303)
+            return redirect(f"/admin?cv=genres&category={i}#categories", 303)
         if op == "translate":
             return {"id": translations.submit(g.db, value("body", 3000))}
         if op == "moby_text":
@@ -3791,13 +3834,16 @@ def admin():
                 sql("update categories set restricted=? where id=?", cms.access(), i)
             except sqlite3.IntegrityError:
                 abort(400, "Категория уже есть")
+            return redirect("/admin#categories", 303)
         elif op == "drop":
             if i and i > 8:
                 sql(
-                    "delete from categories where id=? and not exists(select 1 from files where cat=?)",
+                    "delete from categories where id=? and not exists(select 1 from files where cat=?) and not exists(select 1 from music_dirs where section=?)",
+                    i,
                     i,
                     i,
                 )
+            return redirect("/admin#categories", 303)
         elif op == "discard":
             sql("delete from articles where id=?", i)
             sql("delete from favorites where kind='article' and target=?", i)
@@ -3855,6 +3901,16 @@ def admin():
     return page(
         "Управление",
         admin_panel=True,
+        featured_categories=featured_categories(),
+        category_view=request.args.get("cv", "sections"),
+        current_category=next(
+            (
+                c
+                for c in admin_categories
+                if c["id"] == request.args.get("category", type=int)
+            ),
+            admin_categories[0] if admin_categories else None,
+        ),
         destination=destination,
         monitor=metrics.report(g.db),
         flow=flow,

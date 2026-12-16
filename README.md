@@ -12,7 +12,7 @@
 
 [Основной сайт](https://gprs-club.ru/) открывается в HTML, [мобильный](http://wap.gprs-club.ru/) — в WAP 2.0. Для Kannel используйте [WML](http://wap.gprs-club.ru/?v=w). Переключатель версий находится внизу страницы.
 
-WML показан по реальной разметке и WBMP в области 96×54. XHTML-MP снят в браузере при ширине 240 пикселей. [Пять тем WAP 2](docs/gprs-club/wap-skins.png) · [Ещё экраны и проверка на телефонах](docs/phones.md)
+WML показан по реальной разметке и WBMP в области 96×54. XHTML-MP снят в браузере при ширине 240 пикселей. [Тёмная CMS](docs/gprs-club/cms-dark-categories.png) · [Пять тем WAP 2](docs/gprs-club/wap-skins.png) · [Ещё экраны и проверка на телефонах](docs/phones.md)
 
 ## В клубе
 

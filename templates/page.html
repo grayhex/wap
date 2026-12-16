@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" class="{{'cms' if admin_panel else g.skin}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}{% if not home %} — GPRS club{% endif %}</title>
-<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=16"><script src="/static/main.js?r=11" defer></script>{% if admin_panel %}<link rel="stylesheet" href="/static/cms.css?r=17"><script defer src="/static/move-files.js?r=2"></script><script defer src="/static/cms.js?r=17"></script><script defer src="/static/workspace.js?r=1"></script>{% endif %}</head>
+<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=16"><script src="/static/main.js?r=11" defer></script>{% if admin_panel %}<script src="/static/admin-theme.js"></script><link rel="stylesheet" href="/static/cms.css?r=18"><script defer src="/static/move-files.js?r=2"></script><script defer src="/static/cms.js?r=17"></script><script defer src="/static/workspace.js?r=1"></script>{% else %}<link rel="stylesheet" href="/static/fonts/web.css"><link rel="stylesheet" href="/static/web.css?r=1">{% endif %}</head>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{g.csrf}}">{% endmacro %}
 {% macro logout() %}<form action="{{u('/logout')}}" method="post">{{csrf()}}<button>Выйти</button></form>{% endmacro %}
 {% macro thumb(f) %}
@@ -11,49 +11,78 @@
 {% if note %}<p>{{note}}</p>{% endif %}
 {% for label,href in rows %}
 {% if shelf and loop.index==shelf_start %}<h2>Книги</h2>{% endif %}
-{% if topics is defined or (game_rows and href in game_rows) %}{% include 'catalog-row.html' %}{% else %}
+{% set row_index=loop.index %}{% if topics is defined or (game_rows and href in game_rows) %}{% include 'catalog-row.html' %}{% else %}
 <div><a href="{{href}}">{% if thumbs and href in thumbs %}<img class="thumb jar-icon" src="{{thumbs[href]}}" alt="">{% elif request.path=='/books' and not alphabet %}<img class="rowicon" src="/static/reader.png" alt="">{% elif icons and loop.index<=icons|length %}<img class="rowicon" src="/static/i{{icons[loop.index0]}}.png" alt="">{% endif %}{{label}}</a></div>{% endif %}
 {% endfor %}
 {% endmacro %}
-<body class="{{'admin' if request.path=='/admin'}}">
-<header>
-{% if home %}<div class="welcome">ДОБРО ПОЖАЛОВАТЬ</div>{% endif %}
+<body class="{{'admin' if admin_panel else 'web'}}">
+<header class="site-header"><div class="site-header-inner">
 <a class="brand{{' original' if not custom_logo}}" href="{{u()}}"><img src="{{ ('/brand/hd.png' if g.skin=='dark' else '/brand/h.png') if custom_logo else '/static/gprs.svg?r=9'}}" alt="GPRS club"></a>
-<nav><div>
+<nav class="site-nav" aria-label="Основное меню">
+<a href="{{u('/files')}}">Загрузки</a><a href="{{u('/books')}}">Библиотека</a><a href="{{u('/journal')}}">Статьи</a><a href="{{u('/community')}}">Общение</a>
+</nav><nav class="site-account" aria-label="Аккаунт"><div>
 {% if g.user %}<a href="{{u('/account')}}">{{g.user.name}}</a> | <a class="mail-count" href="{{u('/mail')}}">Письма +{{g.unread}}</a>{% if g.chat %} | <a class="chat-count" href="{{u('/chat')}}">Чат +{{g.new_chat}} · {{g.chat.name|xmltext}}</a>{% endif %}{% else %}<a href="{{u('/login')}}">Вход</a> | <a href="{{u('/register')}}">Регистрация</a>{% endif %}
 </div>
 </nav>
-</header>
+{% if not admin_panel %}<a class="wap-cta" href="{{switch_version('x')}}">Открыть WAP 2.0</a>{% endif %}
+</div></header>
 <main>
-{% macro entry(id,href,name,count=none,custom=false) %}
-<a class="entry" href="{{href}}">{% if custom %}<img class="rowicon" src="{{asset('/catalog-icon/sections/'~id~'.png')}}" alt="">{% else %}<i aria-hidden="true" class="i{{id}}"></i>{% endif %}{{name}}{% if count!=none %} <small>[{{count}}]</small>{% endif %}</a>
+{% macro entry(id,href,name,count=none,custom=false,highlight=false) %}
+<a class="entry{{' featured' if highlight}}" href="{{href}}">{% if custom %}<img class="rowicon" src="{{asset('/catalog-icon/sections/'~id~'.png')}}" alt="">{% else %}<i aria-hidden="true" class="i{{id}}"></i>{% endif %}<span class="entry-name">{{name}}</span>{% if count!=none %} <small>[{{count}}]</small>{% endif %}</a>
 {% endmacro %}
 {% if home %}
-{% include 'front.html' %}
-{% if java %}<div class="quick"><a href="{{u('/files',c=1)}}">Найти игру</a> · <a href="{{u('/files',c=1,sort='new')}}">Новые игры</a> · <a href="{{u('/files',c=1,sort='top')}}">Топ игр</a></div>{% endif %}
-<h2><i class="down" aria-hidden="true">↓</i><a href="{{u('/files')}}" title="БЕСПЛАТНЫЕ ЗАГРУЗКИ">ЗАГРУЗКИ [{{total}}]</a></h2>
+<section class="home-hero" aria-labelledby="home-title">
+<div class="hero-content">
+<h1 id="home-title">Загрузки для кнопочных&nbsp;телефонов</h1>
+<p>Java-игры, приложения, мелодии и темы для телефона из нулевых.</p>
+<form action="/files" class="hero-search" role="search">
+<input type="hidden" name="v" value="h">
+<input type="search" name="q" aria-label="Поиск по загрузкам" placeholder="Название игры, мелодии или файла" required maxlength="48">
+<button>Найти</button>
+</form>
+<div class="hero-links"><a href="{{u('/search',c=1)}}">Найти игру</a><a href="{{u('/files',sort='new')}}">Новинки</a><a href="{{u('/files',sort='top')}}">Хиты</a><a href="{{u('/tools/phones')}}">Каталог телефонов</a></div>
+</div>
+<figure class="hero-art">
+<a href="{{u('/tools/phones')}}" aria-label="Открыть каталог телефонов">
+<img src="/static/nokia-3310-banner.webp" width="299" height="550" alt="Nokia 3310 с монохромным экраном" fetchpriority="high">
+</a>
+<figcaption><span>Nokia 3310</span><small><a href="https://commons.wikimedia.org/wiki/File:Nokia_3310_blue_R7309170_wp.jpg">Фото Rainer Knäpper</a> · <a href="https://artlibre.org/licence/lal/en/">FAL</a></small></figcaption>
+</figure>
+</section>
+<div class="home-layout">
+<div class="home-primary">
+<section aria-labelledby="downloads-title">
+<div class="section-heading"><h2 id="downloads-title">Каталог загрузок</h2><a href="{{u('/files')}}">Все файлы <small>{{total}}</small> →</a></div>
 <div class="downloads">
 {% for c in cats %}
-{{entry(c.id if c.has_icon or c.id<=8 else 28,u('/files',c=c.id),c.name,c.n,c.has_icon)}}
+{{entry(c.id if c.has_icon or c.id<=8 else 28,u('/files',c=c.id),c.name,c.n,c.has_icon,c.id in featured_categories)}}
 {% endfor %}
 </div>
-<div class="shortcuts"><a href="{{u('/files',sort='new')}}">Новинки</a> | <a href="{{u('/files',sort='top')}}">Хиты</a> | <a href="{{u('/search')}}">Поиск</a></div>
-<h2><i class="i26"></i><a href="{{u('/tools')}}">Сервисы [{{tools_count}}]</a></h2>
+</section>
+<section class="home-tools" aria-labelledby="tools-title">
+<div class="section-heading"><h2 id="tools-title">Сервисы</h2><a href="{{u('/tools')}}">Все сервисы <small>{{tools_count}}</small> →</a></div>
+<div class="downloads">
 {{entry(15,u('/tools/logo'),'Логотипы оператора',logo_count)}}
 {{entry(16,u('/tools/sms'),'Счётчик SMS')}}
 {{entry(17,u('/tools/latin'),'Транслит')}}
 {{entry(18,u('/tools/qr'),'Генератор QR-кодов')}}
 {{entry(19,u('/tools/memo'),'Заметка с ПК')}}
-<h2><i class="i13"></i>Полезная информация</h2>
-{{entry(12,u('/tools/phones'),'Каталог телефонов',phone_count)}}
-{{entry(20,u('/journal'),'Новости и статьи',counts.articles)}}
+</div></section>
+</div>
+<aside class="home-aside">
+<section class="home-panel"><h2>Новости и статьи</h2>
+{% include 'front.html' %}
+{{entry(20,u('/journal'),'Все статьи',counts.articles)}}
 {{entry(21,u('/books'),'Библиотека',counts.books)}}
-{% if channels %}
-<h2><i class="i14"></i><a href="{{u('/feeds')}}">Ленты [{{channels|sum(attribute=2)}}]</a></h2>
-{% for kind,name,n in channels %}{{entry({'weather':22,'news':20,'stars':23,'jokes':24,'bash':25}[kind],u('/feeds/'~kind),name,n)}}{% endfor %}
-{% endif %}
-<h2><i class="i9"></i>Общение</h2>
+</section>
+<section class="home-panel"><h2>Общение</h2>
 {% for label,href,n in community %}{{entry([9,10,25,11][loop.index0],href,label,n)}}{% endfor %}
+</section>
+{% if channels %}<section class="home-panel"><h2><a href="{{u('/feeds')}}">Ленты</a></h2>
+{% for kind,name,n in channels %}{{entry({'weather':22,'news':20,'stars':23,'jokes':24,'bash':25}[kind],u('/feeds/'~kind),name,n)}}{% endfor %}
+</section>{% endif %}
+</aside>
+</div>
 {% elif catalog or (request.path=='/search' and not picker) %}
 <h1>{{title}}</h1>
 {% if folder_url %}<div class="strip"><a href="{{folder_url}}">Папки по формату и алфавиту</a></div>{% endif %}
@@ -68,6 +97,7 @@
 <select name="ext" aria-label="Формат"><option value="">Все форматы</option>{% for e in mimes|list+['otb'] %}<option {{'selected' if request.args.ext==e}}>{{e}}</option>{% endfor %}</select>
 <button>Найти</button><a href="{{u('/files')}}">Сбросить</a></form>
 {% endif %}{% if catalog %}
+<div class="catalog-grid">
 {% for f in files %}
 {% set href=u('/f/'~f.id) %}
 {% if media_rows and href in media_rows %}{% include 'catalog-row.html' %}{% else %}
@@ -79,6 +109,7 @@
 {% if f.ext=='jar' %}[<a href="/d/{{f.id}}.jad">JAD</a>]{% endif %}
 </div>{% endif %}
 {% endfor %}
+</div>
 {{links()}}
 {% endif %}
 {% elif admin_panel %}{% include 'admin.html' %}

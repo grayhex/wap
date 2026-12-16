@@ -18,6 +18,7 @@ div{line-height:1.35}.logo img{width:{{"auto" if custom_logo else "290px"}};max-
 p.sub{font-weight:bold;text-align:left;background:#{{tint}};color:#{{bar if g.skin!='dark' else 'c3e4ff'}};border-top:1px solid #{{line}};border-bottom:1px solid #{{line}};padding:2px 4px}
 p.sub a{color:#{{bar if g.skin!='dark' else 'c3e4ff'}}}
 
+.bar .bar-count{color:#fff;font-weight:normal;font-size:smaller}
 .line span,.sub span{font-weight:normal;font-size:smaller}
 {% if home %}.scene{padding:0{% if graphics %};background:url(/static/scene-{{g.skin}}.png) no-repeat right bottom{% endif %}}
 .featured a{font-weight:bold;color:#{{{'red':'aa2042','blue':'006a90','green':'46720c','gray':'374150','dark':'ffce80'}[g.skin]}}}
@@ -36,7 +37,7 @@ p.sub a:focus,.featured a:focus{background:#{{bar}};color:white;text-decoration:
 </style></head>
 <body>
 {% if home %}{% include 'mp-home.xml' %}
-{% else %}<p class="bar">{{title|xmltext}}</p>
+{% else %}<p class="bar">{% with name, count = title|split_count %}{{name|xmltext}}{% if count %} <span class="bar-count">{{count}}</span>{% endif %}{% endwith %}</p>
 {% include 'catalog-nav.html' %}
 {% if track %}{% include 'track.html' %}{% endif %}
 {% if nokia %}{% include "nokia.html" %}{% endif %}
@@ -58,8 +59,8 @@ p.sub a:focus,.featured a:focus{background:#{{bar}};color:white;text-decoration:
 {% for label,href in rows %}
 {% if shelf and loop.index==shelf_start %}<p class="sub">Книги</p>{% endif %}
 {% if topics is defined or (game_rows and href in game_rows) or (media_rows and href in media_rows) %}
-{% include 'catalog-row.html' %}
-{% else %}<div class="line">{% if graphics and custom_icons and href in custom_icons %}<img src="{{custom_icons[href]}}" alt=""/> {% elif graphics and request.path=='/books'  and not alphabet %}<img src="/static/reader.png" alt=""/> {% elif graphics and icons and loop.index<=icons|length %}<img src="/static/i{{icons[loop.index0]}}.png?r=3" alt=""/> {% elif graphics and thumbs and href in thumbs %}<img src="{{thumbs[href]}}" width="32" {% if fixed is sameas true or href in fixed %}height="32"{% endif %} alt=""/> {% else %}· {% endif %}<a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{{label|xmltext}}</a></div>
+{% set row_index=loop.index %}{% include 'catalog-row.html' %}
+{% else %}<div class="line">{% if graphics and custom_icons and href in custom_icons %}<img src="{{custom_icons[href]}}" alt=""/> {% elif graphics and request.path=='/books'  and not alphabet %}<img src="/static/reader.png" alt=""/> {% elif graphics and icons and loop.index<=icons|length %}<img src="/static/i{{icons[loop.index0]}}.png?r=3" alt=""/> {% elif graphics and thumbs and href in thumbs %}<img src="{{thumbs[href]}}" width="32" {% if fixed is sameas true or href in fixed %}height="32"{% endif %} alt=""/> {% else %}· {% endif %}<a {% if loop.index<=9 %}accesskey="{{loop.index}}" {% endif %}href="{{href}}">{% with name, count = label|split_count if catalog_nav else (label, "") %}{{name|xmltext}}{% if count %} <span class="entry-count">{{count}}</span>{% endif %}{% endwith %}</a></div>
 {% endif %}
 {% endfor %}
 {% endif %}

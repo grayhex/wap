@@ -6,7 +6,7 @@
 {% include 'front.html' %}
 {% if java %}<p class="quick"><a href="{{u('/files',c=1)}}">Найти игру</a> · <a href="{{u('/files',c=1,sort='new')}}">Новые игры</a> · <a href="{{u('/files',c=1,sort='top')}}">Топ игр</a></p>{% endif %}
 <p class="sub">{{icon('i28')}}<a accesskey="1" href="{{u('/files')}}">Загрузки <span>[{{total}}]</span></a></p>
-<div class="scene">{% for c in cats %}<div class="line{{' featured' if c.id in (1,4,5)}}">{{icon('i'~(c.id if c.id<=8 else 28),c.id if c.has_icon else none)}}<a href="{{u('/files',c=c.id)}}">{{c.name|xmltext}}</a> <span>[{{c.n}}]</span></div>{% endfor %}
+<div class="scene">{% for c in cats %}<div class="line{{' featured' if c.id in featured_categories}}">{{icon('i'~(c.id if c.id<=8 else 28),c.id if c.has_icon else none)}}<a href="{{u('/files',c=c.id)}}">{{c.name|xmltext}}</a> <span>[{{c.n}}]</span></div>{% endfor %}
 </div><p class="quick">{{icon('i27')}}<a accesskey="2" href="{{u('/search')}}">Поиск</a> · <a accesskey="3" href="{{u('/files',sort='new')}}">Новинки</a> · <a href="{{u('/files',sort='top')}}">Хиты</a></p>
 <p class="sub">{{icon('i26')}}<a accesskey="4" href="{{u('/tools')}}">Сервисы <span>[{{tools_count}}]</span></a></p>
 {% for slug,name in [('logo','Логотипы оператора'),('sms','Счётчик SMS'),('latin','Транслит'),('qr','QR-коды'),('memo','Заметка с ПК')] %}<div class="line">{{icon('i'~(14+loop.index))}}<a href="{{u('/tools/'~slug)}}">{{name}}</a>{% if slug=='logo' %} <span>[{{logo_count}}]</span>{% endif %}</div>{% endfor %}

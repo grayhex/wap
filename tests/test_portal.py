@@ -15,6 +15,10 @@ os.environ.update(DATA=workspace.name, ADMIN_PASSWORD="not-a-real-password", DOM
 from app import app, connect, init
 
 
+def visible_text(markup):
+    return re.sub(r"<[^>]+>", "", markup)
+
+
 class Portal(unittest.TestCase):
     def test_chat_cms_and_ban_expiry(self):
         self.admin()
@@ -373,7 +377,9 @@ class Portal(unittest.TestCase):
             ).status_code,
             303,
         )
-        self.assertIn("Рассказы [2]", self.client.get("/books?v=x&by=folders").text)
+        self.assertIn(
+            "Рассказы [2]", visible_text(self.client.get("/books?v=x&by=folders").text)
+        )
         self.assertIn("Азбука", self.client.get("/books?folder=" + str(ids[0])).text)
 
     def test_rss_configuration(self):
@@ -959,7 +965,7 @@ class Portal(unittest.TestCase):
             )
             info = send("preview").json
             self.assertEqual((info["count"], info["ignored"]), (4, 1))
-            self.assertNotIn("MIDI [1]", guest.get("/files?c=4&v=h").text)
+            self.assertNotIn("MIDI [1]", visible_text(guest.get("/files?c=4&v=h").text))
             result = send("publish", {"position": 0}).json
             self.assertEqual(
                 result,
@@ -986,8 +992,8 @@ class Portal(unittest.TestCase):
             ).fetchone()[0]
         for v in "hxw":
             root = guest.get("/files?c=4&v=" + v).text
-            self.assertIn("MIDI [2]", root)
-            self.assertIn("MMF [1]", root)
+            self.assertIn("MIDI [2]", visible_text(root))
+            self.assertIn("MMF [1]", visible_text(root))
             listing = guest.get(f"/files?c=4&folder={folder}&v={v}").text
             self.assertIn("Мотив", listing)
             if v != "h":
@@ -1023,8 +1029,8 @@ class Portal(unittest.TestCase):
             )
             for mode in "wxh":
                 doc = self.client.get("/files?c=4&v=" + mode)
-                self.assertIn("Jazz [1]", doc.text)
-                self.assertIn("Рок [1]", doc.text)
+                self.assertIn("Jazz [1]", visible_text(doc.text))
+                self.assertIn("Рок [1]", visible_text(doc.text))
                 self.assertIn(
                     "Север", self.client.get(f"/files?c=4&v={mode}&genre=Рок").text
                 )
@@ -1536,7 +1542,7 @@ class Portal(unittest.TestCase):
 
     def test_home_and_search(self):
         init()
-        self.assertIn("БЕСПЛАТНЫЕ ЗАГРУЗКИ", self.client.get("/?v=h").text)
+        self.assertIn("Каталог загрузок", self.client.get("/?v=h").text)
         r = self.client.get(
             "/files",
             query_string={
@@ -1688,10 +1694,10 @@ class Portal(unittest.TestCase):
             folders = self.client.get(
                 "/folders", query_string={"c": 4, "ext": "mid", "v": version}
             )
-            self.assertIn("Ё [2]", folders.text)
-            self.assertIn("A [1]", folders.text)
-            self.assertIn("0-9 [1]", folders.text)
-            self.assertIn("# [1]", folders.text)
+            self.assertIn("Ё [2]", visible_text(folders.text))
+            self.assertIn("A [1]", visible_text(folders.text))
+            self.assertIn("0-9 [1]", visible_text(folders.text))
+            self.assertIn("# [1]", visible_text(folders.text))
             listing = self.client.get(
                 "/files",
                 query_string={"c": 4, "ext": "mid", "letter": "Ё", "v": version},
@@ -1704,7 +1710,9 @@ class Portal(unittest.TestCase):
         with connect() as db:
             i = db.execute("select id from files where title='ёжик'").fetchone()[0]
         self.post("/admin", op="edit", id=i, cat="4", title="Вечер")
-        self.assertIn("В [1]", self.client.get("/folders?c=4&ext=mid").text)
+        self.assertIn(
+            "В [1]", visible_text(self.client.get("/folders?c=4&ext=mid").text)
+        )
 
     def test_bad_zip(self):
         import zipfile
@@ -1883,7 +1891,9 @@ class Portal(unittest.TestCase):
             self.assertNotIn("MIDI по алфавиту", home.text)
             self.assertNotIn("/folders?", home.text)
             self.assertIn("/folders?", self.client.get(f"/files?c=4&v={v}").text)
-            self.assertIn("MIDI [", self.client.get(f"/folders?c=4&v={v}").text)
+            self.assertIn(
+                "MIDI [", visible_text(self.client.get(f"/folders?c=4&v={v}").text)
+            )
             if v == "h":
                 continue
             images = ET.fromstring(home.data).findall(".//{*}img")
@@ -2179,8 +2189,13 @@ class Portal(unittest.TestCase):
         self.assertEqual(len(ids), 2)
         self.assertIn("Игр · 2 / JAR · 3", guest.get("/files?c=1&v=x").text)
         for v in "hx":
-            self.assertIn("Аркады [1]", guest.get("/files?c=1&v=" + v).text)
-            self.assertIn("Цифры [2]", guest.get("/files?c=1&genre=Аркады&v=" + v).text)
+            self.assertIn(
+                "Аркады [1]", visible_text(guest.get("/files?c=1&v=" + v).text)
+            )
+            self.assertIn(
+                "Цифры [2]",
+                visible_text(guest.get("/files?c=1&genre=Аркады&v=" + v).text),
+            )
             card = guest.get(f"/f/{i}?v={v}&shot=1")
             for label in ["128x160", "240x320", "Угадай число", "[2/2]", f"/d/{i}.jad"]:
                 self.assertIn(label, card.text)
@@ -3021,3 +3036,20 @@ class Portal(unittest.TestCase):
                 db.execute("delete from files where id=?", (key,))
                 db.execute("delete from music_dirs where id in (?,?)", (root, nested))
             path.unlink()
+
+    def test_video_genre_catalog_in_html_and_xhtml(self):
+        with connect() as db:
+            key, old = db.execute(
+                "select id,genre from files where cat=8 and ext='3gp' order by id limit 1"
+            ).fetchone()
+            db.execute("update files set genre='Юмор' where id=?", (key,))
+        try:
+            for mode in ("h", "x"):
+                response = self.client.get(f"/files?v={mode}&c=8&genre=humor")
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(f"/d/{key}.3gp", response.text)
+            root = ET.fromstring(self.client.get("/files?v=x&c=8").data)
+            self.assertTrue(root.findall(".//{*}span[@class='entry-count']"))
+        finally:
+            with connect() as db:
+                db.execute("update files set genre=? where id=?", (old, key))
