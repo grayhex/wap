@@ -100,18 +100,52 @@
 <section class="manage">
 {% include 'channels.html' %}
 <details id="categories"><summary>Категории загрузок · {{cats|length}}</summary>
-<h3>Порядок на сайте</h3>
-<form method="post" class="sort-settings">{{action('sorting')}}
+<nav class="category-tabs" aria-label="Настройки категорий">
+{% for key,label in [('sections','Разделы'),('genres','Жанры'),('sort','Сортировка'),('menu','Акценты меню')] %}
+<a href="/admin?cv={{key}}#categories"{% if category_view==key %} aria-current="page"{% endif %}>{{label}}</a>
+{% endfor %}
+</nav>
+{% if category_view=='sort' %}
+<form method="post" class="category-form">{{action('sorting')}}
+<div class="category-grid">
 {% for c in cats+[{'id':'books','name':'Библиотека'}] %}{% set key='sort_'~c.id %}
 <label>{{c.name}}<select name="{{key}}">{% for k,label in (book_sorts if c.id=='books' else sorts).items() %}<option value="{{k}}" {{'selected' if orders.get(key)==k}}>{{label}}</option>{% endfor %}</select></label>
-{% endfor %}<button>Сохранить порядок</button></form>
-<h3>Жанры и подкатегории</h3>
-{% for c in cats if c.id in (2,4,5,8) or c.layout=='games' %}
-<form method="post">{{action('subcategory',c.id)}}<strong>{{c.name}}</strong><select name="old"><option value="">Добавить</option>{% for b in branches if b.cat==c.id %}<option value="{{b.genre}}">Перенести {{b.genre}} ({{b.n}}) в…</option>{% endfor %}</select><input name="name" list="genres{{c.id}}" required maxlength="40" placeholder="Название"><button>Сохранить</button></form>{% endfor %}
-<h3>Разделы</h3>
-{% for c in [none]+cats %}
-<form method="post">{{action('rename' if c else 'category',c.id if c else 0)}}<input name="name" required maxlength="32" placeholder="Новая категория" value="{{c.name if c else ''}}">{{layout(c.layout if c else 'standard',c.id if c else 0)}}{{access(c)}}<button>{{'Сохранить' if c else 'Добавить'}}</button></form>
-{% if c and not c.n and c.id>8 %}{{quick('drop',c.id,'Удалить')}}{% endif %}{% endfor %}
+{% endfor %}</div><button>Сохранить порядок</button></form>
+{% elif category_view=='menu' %}
+<form method="post" class="category-form">{{action('featured_categories')}}
+<p>Отмеченные категории выделяются жирным в загрузках на главной.</p>
+<div class="category-grid">{% for c in cats %}
+<label class="category-choice"><input type="checkbox" name="featured" value="{{c.id}}" {{'checked' if c.id in featured_categories}}> {{c.name}}</label>
+{% endfor %}</div><button>Сохранить выделение</button></form>
+{% elif category_view=='genres' %}
+<form method="get" action="/admin#categories" class="category-select">
+<input type="hidden" name="cv" value="genres">
+<label>Раздел<select name="category">{% for c in cats %}<option value="{{c.id}}" {{'selected' if current_category.id==c.id}}>{{c.name}}</option>{% endfor %}</select></label>
+<button class="sub">Открыть</button>
+</form>
+{% if current_category %}{% set c=current_category %}
+<form method="post" class="category-form">{{action('subcategory',c.id)}}<h3>{{c.name}}</h3>
+<div class="category-grid">
+<label>Действие<select name="old"><option value="">Создать жанр</option>{% for b in branches if b.cat==c.id %}<option value="{{b.genre}}">Переименовать {{b.genre}} ({{b.n}})</option>{% endfor %}</select></label>
+<label>Название<input name="name" list="genres{{c.id}}" required maxlength="40"></label>
+</div><button>Сохранить жанр</button></form>
+{% endif %}
+{% else %}
+<details class="category-card category-create"><summary>Добавить раздел</summary>
+<form method="post" class="category-form">{{action('category')}}
+<div class="category-grid"><label>Название<input name="name" required maxlength="32"></label><label>Представление{{layout('standard')}}</label>{{access()}}</div>
+<button>Добавить раздел</button></form></details>
+<div class="category-list">
+{% for c in cats %}
+<details class="category-card"><summary><strong>{{c.name}}</strong> <small>{{c.n}} · {{'Участники' if c.restricted else 'Все посетители'}}</small></summary>
+<form method="post" class="category-form">{{action('rename',c.id)}}
+<div class="category-grid"><label>Название<input name="name" required maxlength="32" value="{{c.name}}"></label><label>Представление{{layout(c.layout,c.id)}}</label>{{access(c)}}</div>
+<button>Сохранить раздел</button> <a href="/admin?fc={{c.id}}#library">Папки и файлы</a>
+</form>
+{% if not c.n and c.id>8 %}{{quick('drop',c.id,'Удалить пустой раздел')}}{% endif %}
+</details>
+{% endfor %}</div>
+{% endif %}
 </details>
 <details id="manager" {{'open' if 'p' in request.args or fc or fq or book_mode}}><summary>Менеджер контента</summary>
 <div class="file-tabs"><a href="/admin#manager" {{'aria-current=page' if not book_mode}}>Файлы · {{storage.n}}</a><a href="/admin?bq=#manager" {{'aria-current=page' if book_mode}}>Книги · {{stats.books}}</a></div>

@@ -17,7 +17,7 @@
 {% if game_cat or search_cat %}<postfield name="c" value="{{game_cat or search_cat}}"/>{% endif %}<postfield name="v" value="w"/>{% if not graphics %}<postfield name="lite" value="1"/>{% endif %}{% if g.ticket %}<postfield name="s" value="{{g.ticket}}"/><postfield name="csrf" value="{{g.ticket}}"/>{% endif %}
 {% for key,label in form[1] %}<postfield name="{{key}}" value="$({{key}})"/>{% endfor %}
 </go></anchor><br/>{% endif %}
-{% for label,href in rows %}{% if graphics and topics is defined %}<img src="/static/categories/{{topics.get(href,'folder')}}.wbmp" alt=""/> {% elif graphics and icons and loop.index<=icons|length %}<img src="/static/{{icons[loop.index0]}}.wbmp?r=2" alt=""/> {% elif home %}- {% endif %}<a href="{{href}}">{{label|xmltext}}</a><br/>{% endfor %}
+{% for label,href in rows %}{% if graphics and topics is defined %}<img src="/static/categories/{{topics.get(href,'folder')}}.wbmp" alt=""/> {% elif graphics and icons and loop.index<=icons|length %}<img src="/static/{{icons[loop.index0]}}.wbmp?r=2" alt=""/> {% elif home %}- {% endif %}<a href="{{href}}">{% if menu_highlights and href in menu_highlights %}<b>{{label|xmltext}}</b>{% else %}{{label|xmltext}}{% endif %}</a><br/>{% endfor %}
 {% if g.chat and (home or g.new_chat or g.unread) %}<a href="{{u('/chat')}}">Чат +{{g.new_chat}}</a>{% if not home %} <a href="{{u('/mail')}}">ЛС +{{g.unread}}</a>{% endif %}<br/>{% endif %}
 {% if not home and not catalog_nav %}<a href="{{u()}}">Домой</a>{% elif home and g.user %}<a href="{{u('/account')}}">Кабинет · ЛС +{{g.unread}}</a>{% endif %}
 {% if rest or (home and not g.user) %}
