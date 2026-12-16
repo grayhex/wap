@@ -115,10 +115,22 @@ if (batch) {
   };
   for (const form of document.querySelectorAll(".manage form")) {
     form.addEventListener("submit", (event) => {
-      const op = form.elements.op?.value;
-      if (["unbook","unlogo","unpublish"].includes(op) || (op === "batch" && batch.elements.command.value === "unpublish")) {
-        if (!confirm("Удалить выбранные материалы с сервера?")) event.preventDefault();
+      const op = event.submitter?.name === "op" ? event.submitter.value : form.elements.op?.value;
+      let question = "";
+      if (op === "unbook") {
+        question = `Удалить книгу «${form.dataset.bookTitle}» вместе с её файлами?`;
+      } else if (op === "delete_books") {
+        const count = [...selected()].filter((box) => box.checked).length;
+        if (!count) {
+          event.preventDefault();
+          alert("Отметьте книги на странице.");
+          return;
+        }
+        question = `Удалить выбранные книги и их файлы? Выбрано: ${count}.`;
+      } else if (["unlogo", "unpublish"].includes(op) || (op === "batch" && batch.elements.command.value === "unpublish")) {
+        question = "Удалить выбранные материалы с сервера?";
       }
+      if (question && !confirm(question)) event.preventDefault();
     });
   }
   const openPanel = () => {

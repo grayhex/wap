@@ -206,6 +206,18 @@ def publish(db, uploads, collection="", preserve=False):
     return results or ["В архиве не нашлось TXT или FB2"]
 
 
+def unpublish(db, ids):
+    """Delete the selected books as one operation. Cascades remove text and FB2."""
+    db.execute("begin immediate")
+    selected = [(key,) for key in dict.fromkeys(ids)]
+    deleted = db.executemany("delete from books where id=?", selected).rowcount
+    if deleted != len(selected):
+        db.rollback()
+        return False
+    db.executemany("delete from favorites where kind='book' and target=?", selected)
+    return True
+
+
 def initial(text):
     text = text.strip(" «»\"“„'").upper()
     if not text:

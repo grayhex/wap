@@ -8,6 +8,7 @@ from pathlib import PurePosixPath
 
 from flask import Blueprint, abort, g, request, url_for
 
+import books
 import cms
 import directories
 from catalog import add, compatible_models, file_limit
@@ -165,6 +166,30 @@ def listing():
         "items": [dict(row) for row in rows[:limit]],
         "next_after": rows[limit - 1]["id"] if len(rows) > limit else None,
     }
+
+
+@api.get("/books")
+def list_books():
+    limit = max(1, min(100, request.args.get("limit", 30, int)))
+    after = number(request.args.get("after", 0, int), root=True)
+    terms = request.args.get("q", "").strip()[:80].casefold()
+    rows = g.db.execute(
+        """select id,title,author,collection,music_dir
+        from books where id>? and instr(fold(title||' '||author),?)
+        order by id limit ?""",
+        (after, terms, limit + 1),
+    ).fetchall()
+    return {
+        "items": [dict(row) for row in rows[:limit]],
+        "next_after": rows[limit - 1]["id"] if len(rows) > limit else None,
+    }
+
+
+@api.delete("/books/<int:key>")
+def delete_book(key):
+    if not books.unpublish(g.db, [number(key)]):
+        abort(404, "Книга не найдена")
+    return "", 204
 
 
 @api.post("/videos")

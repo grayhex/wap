@@ -3066,3 +3066,71 @@ class Portal(unittest.TestCase):
         finally:
             with connect() as db:
                 db.execute("update files set genre=? where id=?", (old, key))
+
+    def test_book_deletion_in_admin_and_agent_api(self):
+        self.admin()
+        fb2 = b"""<FictionBook><description><title-info><book-title>Deletion API</book-title>
+        </title-info></description><body><section><p>original body</p></section></body></FictionBook>"""
+        self.post(
+            "/admin",
+            op="books",
+            books=[
+                (io.BytesIO(fb2), "agent.fb2"),
+                (io.BytesIO(b"first body"), "First batch.txt"),
+                (io.BytesIO(b"second body"), "Second batch.txt"),
+            ],
+        )
+        with connect() as db:
+            key, first, second = [
+                row[0] for row in db.execute("select id from books order by id")
+            ]
+            owner = db.execute("insert into users(name) values('Reader')").lastrowid
+            db.executemany(
+                "insert into favorites(owner,kind,target) values(?,'book',?)",
+                [(owner, key), (owner, first)],
+            )
+        manager = "/admin?bq=&bs=title"
+        body = self.client.get(manager).text
+        self.assertIn("Удалить книгу", body)
+        self.assertIn('value="delete_books"', body)
+        self.assertEqual(
+            self.post(
+                manager, op="delete_books", selected=[first, second + 100]
+            ).status_code,
+            404,
+        )
+        self.assertEqual(self.client.get(f"/books/{first}.txt").status_code, 200)
+        result = self.post(manager, op="delete_books", selected=[first, second])
+        self.assertEqual(result.status_code, 303)
+        self.assertIn("bs=title", result.location)
+        for i in (first, second):
+            self.assertEqual(self.client.get(f"/books/{i}.txt").status_code, 404)
+        path = "/api/catalog/v1/books"
+        with patch.dict(os.environ, {"CATALOG_API_TOKEN": "books-agent-key"}):
+            self.assertEqual(self.client.delete(f"{path}/{key}").status_code, 401)
+            headers = {"Authorization": "Bearer books-agent-key"}
+            result = self.client.get(
+                path, query_string={"q": "deletion api"}, headers=headers
+            )
+            self.assertEqual([book["id"] for book in result.json["items"]], [key])
+            self.assertEqual(
+                self.client.delete(f"{path}/{key}", headers=headers).status_code, 204
+            )
+            self.assertEqual(
+                self.client.delete(f"{path}/{key}", headers=headers).status_code, 404
+            )
+        for ext in ("txt", "fb2", "jar", "jad"):
+            self.assertEqual(self.client.get(f"/books/{key}.{ext}").status_code, 404)
+        with connect() as db:
+            for table, field in (
+                ("favorites", "target"),
+                ("pages", "book"),
+                ("book_sources", "book"),
+            ):
+                self.assertEqual(
+                    db.execute(
+                        f"select count(*) from {table} where {field} in (?,?,?)",
+                        (key, first, second),
+                    ).fetchone()[0],
+                    0,
+                )
