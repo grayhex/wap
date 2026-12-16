@@ -1,0 +1,20 @@
+<div class="software composer">
+<p class="gc-meta"><b>{{nokia_title|xmltext}}</b><br/>
+{{nokia.bpm}} BPM · Нот {{nokia.notes}} · Пауз {{nokia_pairs|length - nokia.notes}}<br/>
+{{nokia_models|join(', ')}}</p>
+{% if nokia.shortened %}<p class="gc-desc">Сокращённая версия. Вмещает до 50 знаков вместе с паузами.</p>{% endif %}
+{% if nokia.transposed %}<p class="gc-desc">Октавы адаптированы к диапазону телефона.</p>{% endif %}
+<p class="gc-desc">
+1. На Nokia откройте «Сигналы» → Composer (3210 — меню 9‑3, 3310 и 3330 — 5‑4). Выберите пустую мелодию или очистите экран.<br/>
+2. Набирайте группы слева направо. Клавишу в скобках удерживайте до появления точки. Сравните первый знак с кодом. Начальные настройки расчёта — 1/4 и октава 1. Если экран показывает другое, поправьте длительность клавишами 8/9 и октаву клавишей * перед следующей нотой.<br/>
+3. Выберите «Функции» → «Темп» и установите {{nokia.bpm}} BPM или ближайшее доступное значение. Прослушайте и сохраните мелодию.
+</p>
+<p class="sub">Код Composer</p>
+<p class="composer-code">{% for note, keys in nokia_pairs %}<code>{{note}}</code>{{" " if not loop.last}}{% endfor %}</p>
+<p class="sub">Нажатия клавиш</p>
+{% for group in nokia_pairs|batch(5) %}
+<p class="composer-keys"><small>{{loop.index0 * 5 + 1}}–{{loop.index0 * 5 + group|length}}</small>
+{% for note, keys in group %}<code>{{keys}}</code>{{" " if not loop.last}}{% endfor %}</p>
+{% endfor %}
+<p><a href="{{back}}">К мелодии</a></p>
+</div>

@@ -33,3 +33,5 @@ reader/build.sh
 !applications.json
 !collections_map.py
 !theme_preview.py
+
+!nokia_composer.py

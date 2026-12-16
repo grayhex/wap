@@ -32,12 +32,14 @@ p.sub a{color:#{{bar if g.skin!='dark' else 'c3e4ff'}}}
 {% if game_cat or game_rows or media_rows or software or topics or tracks or track %}.gc-row{clear:both;overflow:hidden;padding:4px;word-wrap:break-word}.gc-preview{float:left;margin:1px 6px 1px 0}.gc-row span{color:#{{muted}}}.gc-row img,.sub img,.software img{vertical-align:middle}.gc-meta{background:#{{tint}};border-bottom:1px solid #{{line}}}.software .gc-desc{padding:4px;line-height:1.35}.software .gc-download{background:#256c42;color:#fff}{% endif %}
 .theme-cover img{max-width:96%;height:auto}.theme-cover small{color:#{{muted}}}.theme-placeholder img{margin:4px 0}.song{word-wrap:break-word}.song .good{color:#{{'91eea1' if g.skin=='dark' else '16702e'}}}.song .bad{color:#{{'ffaeae' if g.skin=='dark' else 'ac2837'}}}
 p.sub a:focus,.featured a:focus{background:#{{bar}};color:white;text-decoration:underline}
+.composer code{font-family:monospace;font-size:medium;white-space:nowrap}.composer-keys small{display:block;color:#{{muted}}}.nokia-link{font-weight:bold}
 </style></head>
 <body>
 {% if home %}{% include 'mp-home.xml' %}
 {% else %}<p class="bar">{{title|xmltext}}</p>
 {% include 'catalog-nav.html' %}
 {% if track %}{% include 'track.html' %}{% endif %}
+{% if nokia %}{% include "nokia.html" %}{% endif %}
 {% include 'gallery.html' %}
 {% include 'extras.html' %}
 {% if graphics and file and file.preview %}<p class="picture"><img {% if file.ext!='wbmp' %}width="144" {% endif %}src="{{asset('/preview/'~file.id)}}" alt="Фото"/></p>{% endif %}

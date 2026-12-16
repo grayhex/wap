@@ -2976,3 +2976,48 @@ class Portal(unittest.TestCase):
             self.assertIn(path, response.text)
             self.assertLess(Path(path).stat().st_size, 512)
             self.assertNotIn(path, self.client.get("/?v=x&lite=1&skin=" + skin).text)
+
+    def test_nokia_composer_cards_in_all_modes(self):
+        from test_nokia_composer import midi
+
+        import directories
+        from app import ROOT
+
+        with connect() as db:
+            root = directories.folder(db, ["MIDI Монофония"], 4)
+            nested = directories.folder(db, ["MIDI Монофония", "Игры"], 4)
+            key = db.execute(
+                """insert into files(cat,title,hash,ext,bytes,music_dir)
+                   values(4,'Мелодия Composer','nokia-test-midi','mid',100,?)""",
+                (nested,),
+            ).lastrowid
+        path = ROOT / "nokia-test-midi"
+        path.write_bytes(midi(*[(76, 240, 0)] * 55))
+        card = f"/f/{key}"
+        try:
+            for mode in ("h", "x", "w"):
+                self.assertIn("Код для Nokia", self.client.get(f"{card}?v={mode}").text)
+                response = self.client.get(f"{card}/nokia?v={mode}")
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("8e2", response.text)
+                self.assertIn("38*", response.text)
+                self.assertIn("125 BPM", response.text)
+                if mode != "h":
+                    ET.fromstring(response.data)
+                if mode == "w":
+                    self.assertLess(len(response.data), 1400)
+                    self.assertIn("Далее", response.text)
+                    self.assertIn(
+                        "Nokia 3210", self.client.get(f"{card}/nokia?v=w&help=1").text
+                    )
+                else:
+                    self.assertIn("Сокращённая версия", response.text)
+            self.assertNotIn("38*", self.client.get(f"{card}/nokia?v=w&p=1").text)
+            with connect() as db:
+                db.execute("update files set restricted=1 where id=?", (key,))
+            self.assertEqual(self.client.get(f"{card}/nokia?v=h").status_code, 404)
+        finally:
+            with connect() as db:
+                db.execute("delete from files where id=?", (key,))
+                db.execute("delete from music_dirs where id in (?,?)", (root, nested))
+            path.unlink()
