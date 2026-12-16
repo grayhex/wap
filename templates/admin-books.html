@@ -8,9 +8,18 @@
 <button>Показать</button></form>
 {% if bp %}<a href="{{u('/admin',bq=bq,bp=bp-20,bs=bs,bc=bc)}}#manager">← Назад</a>{% endif %}
 {% if books_list|length>20 %}<a href="{{u('/admin',bq=bq,bp=bp+20,bs=bs,bc=bc)}}#manager">Дальше →</a>{% endif %}
-<form method="post" id="batch">{{action('move_books')}}<label><input type="checkbox" id="checkpage"> Вся страница</label>
-<input list="collections" name="collection" maxlength="1024" placeholder="Пусто — в корень"><button>Перенести</button></form>
+{% if books_list %}
+<form method="post" id="batch" class="book-batch">{{csrf()}}
+<label><input type="checkbox" id="checkpage"> Вся страница</label>
+<input list="collections" name="collection" maxlength="1024" placeholder="Пусто — в корень">
+<button name="op" value="move_books">Перенести</button>
+<button name="op" value="delete_books" class="danger">Удалить выбранные</button>
+</form>
 {% for b in books_list[:20] %}<article class="book-row">
 <label><input type="checkbox" name="selected" form="batch" value="{{b.id}}"> №{{b.id}} · {{b.collection or 'Корень'}}</label>
 <a href="{{u('/books/'~b.id)}}">{{b.title}}</a> · {{b.author}} · <a href="/books/{{b.id}}.jar">Собрать JAR</a>
-<details><summary>Изменить</summary><form method="post">{{action('book',b.id)}}<input name="title" value="{{b.title}}" maxlength="70" required><input name="author" value="{{b.author}}" placeholder="Автор" maxlength="60"><button>Сохранить</button></form>{{quick('unbook',b.id,'Удалить книгу')}}</details></article>{% else %}<p>Нет книг</p>{% endfor %}
+<div class="book-controls">
+<details><summary>Изменить</summary><form method="post">{{action('book',b.id)}}<input name="title" value="{{b.title}}" maxlength="70" required><input name="author" value="{{b.author}}" placeholder="Автор" maxlength="60"><button>Сохранить</button></form></details>
+<form method="post" data-book-title="{{b.title}}">{{action('unbook',b.id)}}<button class="danger">Удалить книгу</button></form>
+</div></article>{% endfor %}
+{% else %}<p>Нет книг</p>{% endif %}

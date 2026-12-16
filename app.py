@@ -3803,9 +3803,17 @@ def admin():
                 value("author", 60) if request.form.get("author", "").strip() else "",
                 i,
             )
-        elif op == "unbook":
-            sql("delete from books where id=?", i)
-            sql("delete from favorites where kind='book' and target=?", i)
+        elif op in ("unbook", "delete_books"):
+            selected = request.form.getlist("selected")
+            ids = [i] if op == "unbook" else request.form.getlist("selected", type=int)
+            if (
+                not 1 <= len(ids) <= 20
+                or (op == "delete_books" and len(selected) != len(ids))
+                or any(key is None or not 0 < key < 2**63 for key in ids)
+            ):
+                abort(400, "Отметьте книги на странице")
+            if not books.unpublish(g.db, ids):
+                abort(404, "Одна из книг уже удалена")
         elif op in ("rss", "reset_rss"):
             kind = value("kind")
             if kind not in feeds.RSS:
@@ -3879,7 +3887,7 @@ def admin():
             )
         else:
             abort(400)
-        if op in ("book", "unbook", "move_books"):
+        if op in ("book", "unbook", "move_books", "delete_books"):
             return redirect(
                 url(
                     "/admin",

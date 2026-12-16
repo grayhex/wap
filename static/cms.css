@@ -458,3 +458,10 @@ html.cms[data-cms-theme="dark"] .admin .clubname img {filter:brightness(0) inver
   .admin .category-tabs a {padding:7px 8px}
   html body.admin .bar #admin-theme {padding:7px 8px; white-space:nowrap}
 }
+
+.admin .book-batch,.admin .book-controls {
+  display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap;
+}
+.admin .book-controls form {margin:0}
+html body.admin button.danger:not(#theme) {background:#a32940;color:white}
+html body.admin button.danger:hover {background:#852033}
