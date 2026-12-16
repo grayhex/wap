@@ -19,5 +19,3 @@
 В статье [«О современном мобильном интернете глазами очевидца»](https://habr.com/ru/articles/111721/) показано, как выглядели меню RuGame.mobi, WikiWAP и других сайтов в Opera Mini в 2011 году. В GPRS club на XHTML-MP оттуда взяты порядок быстрых ссылок, короткая полоса приветствия, компактный блок аккаунта и строки общения с числами в скобках. Для проекта нарисованы миниатюры города, парусника и леса. На ME45 набор возможностей другой, поэтому там отдельная карточка WML и монохромная графика без CSS.
 
 Иконки главного меню WAP 2 (`static/i1.png`–`i28.png`, кроме `i18.png`) взяты из набора [Silk 1.3](http://www.famfamfam.com/lab/icons/silk/) художника Mark James по лицензии [CC BY 2.5](https://creativecommons.org/licenses/by/2.5/). Файлы хранятся на сервере сайта.
-
-Фото Nokia 3310 для HTML-баннера снял Rainer Knäpper (smial). Локальная копия уменьшена и сохранена в WebP по условиям Free Art License. [Оригинал](https://commons.wikimedia.org/wiki/File:Nokia_3310_blue_R7309170_wp.jpg) · [Лицензия](https://artlibre.org/licence/lal/en/)

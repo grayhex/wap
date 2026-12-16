@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" class="{{'cms' if admin_panel else g.skin}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}{% if not home %} — GPRS club{% endif %}</title>
-<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=16"><script src="/static/main.js?r=11" defer></script>{% if admin_panel %}<script src="/static/admin-theme.js"></script><link rel="stylesheet" href="/static/cms.css?r=18"><script defer src="/static/move-files.js?r=2"></script><script defer src="/static/cms.js?r=17"></script><script defer src="/static/workspace.js?r=1"></script>{% else %}<link rel="stylesheet" href="/static/fonts/web.css"><link rel="stylesheet" href="/static/web.css?r=1">{% endif %}</head>
+<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=16"><script src="/static/main.js?r=11" defer></script>{% if admin_panel %}<script src="/static/admin-theme.js"></script><link rel="stylesheet" href="/static/cms.css?r=18"><script defer src="/static/move-files.js?r=2"></script><script defer src="/static/cms.js?r=17"></script><script defer src="/static/workspace.js?r=1"></script>{% else %}<link rel="stylesheet" href="/static/fonts/web.css"><link rel="stylesheet" href="/static/web.css?r=2">{% endif %}</head>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{g.csrf}}">{% endmacro %}
 {% macro logout() %}<form action="{{u('/logout')}}" method="post">{{csrf()}}<button>Выйти</button></form>{% endmacro %}
 {% macro thumb(f) %}
@@ -33,7 +33,7 @@
 {% if home %}
 <section class="home-hero" aria-labelledby="home-title">
 <div class="hero-content">
-<h1 id="home-title">Загрузки для кнопочных&nbsp;телефонов</h1>
+<h1 id="home-title">Загрузки для кнопочных телефонов</h1>
 <p>Java-игры, приложения, мелодии и темы для телефона из нулевых.</p>
 <form action="/files" class="hero-search" role="search">
 <input type="hidden" name="v" value="h">
@@ -42,12 +42,7 @@
 </form>
 <div class="hero-links"><a href="{{u('/search',c=1)}}">Найти игру</a><a href="{{u('/files',sort='new')}}">Новинки</a><a href="{{u('/files',sort='top')}}">Хиты</a><a href="{{u('/tools/phones')}}">Каталог телефонов</a></div>
 </div>
-<figure class="hero-art">
-<a href="{{u('/tools/phones')}}" aria-label="Открыть каталог телефонов">
-<img src="/static/nokia-3310-banner.webp" width="299" height="550" alt="Nokia 3310 с монохромным экраном" fetchpriority="high">
-</a>
-<figcaption><span>Nokia 3310</span><small><a href="https://commons.wikimedia.org/wiki/File:Nokia_3310_blue_R7309170_wp.jpg">Фото Rainer Knäpper</a> · <a href="https://artlibre.org/licence/lal/en/">FAL</a></small></figcaption>
-</figure>
+<img class="hero-art" src="/static/retro-phones-banner.webp" width="705" height="570" alt="" fetchpriority="high">
 </section>
 <div class="home-layout">
 <div class="home-primary">
