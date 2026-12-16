@@ -1,0 +1,29 @@
+/* Shared visual tokens for the HTML portal and the CMS. */
+:root {
+  --ui-bg:#f7f7fb;
+  --ui-surface:#fff;
+  --ui-raised:#f0edf8;
+  --ui-rule:#dedce7;
+  --ui-text:#272436;
+  --ui-muted:#655f75;
+  --ui-link:#6337a9;
+  --ui-action:#6c39b7;
+  --ui-hover:#552895;
+  --ui-on-action:#fff;
+  --ui-radius:10px;
+  --ui-focus:#8b60cb;
+  --ui-font:system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+html.dark,html.cms[data-cms-theme="dark"] {
+  --ui-bg:#191720;
+  --ui-surface:#24212e;
+  --ui-raised:#302a3d;
+  --ui-rule:#484154;
+  --ui-text:#f2eff8;
+  --ui-muted:#c6bdd4;
+  --ui-link:#d4b8ff;
+  --ui-action:#7847bf;
+  --ui-hover:#6536a8;
+  --ui-focus:#c19aef;
+  color-scheme:dark;
+}

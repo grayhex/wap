@@ -1,23 +1,18 @@
-/* Ember Studio palette for the HTML client. */
+/* Public HTML layout using the shared CMS palette. */
 .web {
-  --bg:#fafaf9; --panel:#f5f5f4; --row:#fafaf9; --strip:#f0eeeb;
-  --text:#1c1917; --muted:#57534e; --rule:#d6d3d1; --line:#d6d3d1;
-  --link:#a23810; --visited:#784329; --action:#c2410c; --action-hover:#9a3412;
-  --light:#e7e5e4; --bar:#e7e5e4; --deep:#d6d3d1;
-  --shadow:0 4px 16px #1c191710;
+  --bg:var(--ui-bg); --panel:var(--ui-surface); --row:var(--ui-surface);
+  --strip:var(--ui-raised); --text:var(--ui-text); --muted:var(--ui-muted);
+  --link:var(--ui-link); --visited:var(--ui-link);
+  --action:var(--ui-action); --action-hover:var(--ui-hover);
+  --rule:var(--ui-rule); --line:var(--ui-rule);
+  --light:var(--ui-raised); --bar:var(--ui-raised); --deep:var(--ui-rule);
+  --shadow:0 6px 24px #27243612;
   max-width:none; margin:0; padding:0; background:var(--bg); color:var(--text);
-  font:400 16px/1.5 "Source Sans 3", system-ui, sans-serif;
+  font:400 16px/1.5 var(--ui-font);
 }
 .blue .web {--link:#235b87;--visited:#454d78;--action:#275c86;--action-hover:#194566}
 .green .web {--link:#385a27;--visited:#4e5428;--action:#406130;--action-hover:#2d4921}
 .gray .web {--link:#444a56;--visited:#5a5065;--action:#454b56;--action-hover:#333943}
-.dark .web {
-  --bg:#1c1917; --panel:#25211f; --row:#231e1c; --strip:#2e2723;
-  --text:#fafaf9; --muted:#d0c4bb; --rule:#4d4039; --line:#4d4039;
-  --link:#ffb795; --visited:#e4af9d; --action:#a93813; --action-hover:#b43f16;
-  --light:#41332c; --bar:#332924; --deep:#4d4039;
-  --shadow:0 4px 16px #0004;
-}
 .web > main,.site-header-inner,.web > footer {
   width:min(100%,1200px); margin-inline:auto; padding-inline:24px;
 }
@@ -36,12 +31,12 @@
   border-radius:8px; background:var(--panel); color:var(--text); font:inherit;
 }
 .web input::placeholder {color:var(--muted)}
-.web button {background:var(--action); border-color:var(--action); color:#fff8f1; font-weight:600; cursor:pointer}
+.web button {background:var(--action); border-color:var(--action); color:var(--ui-on-action); font-weight:600; cursor:pointer}
 .web button:hover {background:var(--action-hover)}
 .web a:hover {color:var(--link); text-decoration:underline}
 .web main :is(h1,h2) {
   margin:0; padding:0; color:var(--text); border:0; background:none; text-shadow:none;
-  font:600 clamp(1.65rem,4vw,2.5rem)/1.18 "Playfair Display",Georgia,serif;
+  font:650 clamp(1.65rem,4vw,2.5rem)/1.18 var(--ui-font);
   letter-spacing:-.02em;
 }
 .web main h2 {font-size:1.65rem}
@@ -50,9 +45,9 @@
 .web code {font-family:"Fira Code",monospace; font-variant-ligatures:normal}
 .web .home-hero {
   padding:clamp(24px,5vw,64px); margin:0 0 36px; text-align:left;
-  background:var(--panel); border:1px solid var(--rule); border-radius:12px;
+  background:var(--panel); border:1px solid var(--rule); border-radius:var(--ui-radius);
 }
-.web .home-hero h1 {max-width:19ch; font-size:clamp(2.1rem,4.65vw,3.65rem)}
+.web .home-hero h1 {max-width:25ch; font-size:clamp(2rem,4.2vw,3.35rem)}
 .home-hero p {color:var(--muted); font-size:clamp(1rem,2.4vw,1.18rem); margin:16px 0 22px}
 .hero-search {display:flex; max-width:560px; gap:8px; margin:0}
 .hero-search input[type=search] {flex:1; min-width:0; background:var(--bg)}
@@ -67,7 +62,7 @@
 }
 .web .downloads {grid-template-columns:repeat(2,minmax(0,1fr))}
 .web .entry,.web .catalog-grid > :is(.item,.gc-row),.home-panel {
-  background:var(--panel); border:1px solid var(--rule); border-radius:12px;
+  background:var(--panel); border:1px solid var(--rule); border-radius:var(--ui-radius);
   padding:12px 16px; color:var(--text); text-decoration:none; text-align:left;
 }
 .web .entry {display:flex; align-items:center; gap:10px; min-height:50px}
@@ -97,11 +92,11 @@
 .web .single > .line img {display:inline; vertical-align:middle; margin:0 8px 0 0}
 .web .single .stack {display:grid; gap:12px; max-width:540px}
 .web .single label input:not([type=checkbox]) {display:block; width:100%}
-.web .software {background:var(--panel); border:1px solid var(--rule); border-radius:12px; overflow:hidden; margin-bottom:16px}
+.web .software {background:var(--panel); border:1px solid var(--rule); border-radius:var(--ui-radius); overflow:hidden; margin-bottom:16px}
 .web .software .sub {background:var(--strip); color:var(--text)}
-.web .software .gc-download {background:#255937; color:#fff8f1}
+.web .software .gc-download {background:#255937; color:var(--ui-on-action)}
 .web .gc-meta {color:var(--text); background:var(--strip)}
-.web .filter {display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:12px; background:var(--panel); border-radius:12px}
+.web .filter {display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:12px; background:var(--panel); border-radius:var(--ui-radius)}
 .web > footer {border-top:1px solid var(--rule); color:var(--muted); background:none;padding-block:16px}
 @media(prefers-reduced-motion:no-preference) {
   .web :is(.entry,.catalog-grid > .item,.catalog-grid > .gc-row,button) {
@@ -127,13 +122,12 @@
 }
 
 /* Clear frame and form defaults inherited from the earlier HTML theme. */
-html:has(body.web) {background:#fafaf9}
-html.dark:has(body.web) {background:#1c1917}
-body.web:not(.admin) {width:100%;max-width:none;margin:0;border:0;border-radius:0;box-shadow:none;overflow:visible;font-family:"Source Sans 3",system-ui,sans-serif;line-height:1.5}
+html:has(body.web) {background:var(--ui-bg)}
+body.web:not(.admin) {width:100%;max-width:none;margin:0;border:0;border-radius:0;box-shadow:none;overflow:visible;font-family:var(--ui-font);line-height:1.5}
 html[data-font="16"] body.web:not(.admin) {font-size:16px}
 .web .site-header nav {border:0}
 .web :is(.hero-search,.filter,.stack,.book-search) button {
-  color:#fff8f1;background:var(--action);border:1px solid var(--action);
+  color:var(--ui-on-action);background:var(--action);border:1px solid var(--action);
 }
 .web :is(.hero-search,.filter,.stack,.book-search) button:hover {background:var(--action-hover)}
 .web .downloads {text-transform:none}
@@ -143,7 +137,7 @@ html[data-font="16"] body.web:not(.admin) {font-size:16px}
 .web .site-header .wap-cta {
   display:inline-flex; align-items:center; justify-content:center; gap:8px;
   padding:9px 14px; min-height:44px; border-radius:8px;
-  background:var(--action); color:#fff8f1; white-space:nowrap;
+  background:var(--action); color:var(--ui-on-action); white-space:nowrap;
 }
 .web .site-header .wap-cta:hover {background:var(--action-hover)}
 .web .home-hero {display:grid; grid-template-columns:minmax(0,1fr) minmax(205px,340px); gap:12px; align-items:center}
@@ -156,4 +150,36 @@ html[data-font="16"] body.web:not(.admin) {font-size:16px}
   .web .hero-art {justify-self:center; width:min(71%,245px); margin-bottom:-12px}
   .site-header-inner {column-gap:12px}
   .web .site-header .wap-cta {order:4; flex:1 0 100%}
+}
+
+.web .book-card {
+  background:var(--panel); border:1px solid var(--rule); border-radius:var(--ui-radius);
+  margin:0 0 16px; padding:clamp(16px,4vw,36px);
+}
+.book-identity {display:grid;grid-template-columns:52px minmax(0,1fr);gap:16px;align-items:center}
+.book-emblem {display:grid;place-items:center;min-height:52px;border-radius:var(--ui-radius);background:var(--strip)}
+.book-emblem img {margin:0;image-rendering:pixelated}
+.web .book-author {padding:0;margin:6px 0 0;color:var(--muted)}
+.book-facts {display:flex;flex-wrap:wrap;gap:12px 24px;margin:20px 0;color:var(--muted)}
+.book-facts dt {font-size:.84em}
+.book-facts dd {margin:0;color:var(--text)}
+.web .book-annotation {padding:0;margin:16px 0 24px}
+.book-downloads {
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));
+  border-top:1px solid var(--rule);gap:20px;padding-top:18px;
+}
+.web .book-downloads h2 {font-size:1.04rem;letter-spacing:0;margin:0 0 9px}
+.book-actions {display:flex;gap:8px;flex-wrap:wrap;margin-bottom:5px}
+.web .book-actions .ui-button {
+  display:inline-flex;align-items:center;justify-content:center;min-height:40px;
+  padding:6px 14px;border:1px solid var(--rule);border-radius:8px;
+  background:var(--strip);color:var(--text);font-weight:600;text-decoration:none;
+}
+.web .book-actions .ui-button:hover {border-color:var(--link)}
+.web .book-actions .ui-button.primary {background:var(--action);border-color:var(--action);color:var(--ui-on-action)}
+.web .book-actions .ui-button.primary:hover {background:var(--action-hover)}
+
+.web .book-related {
+  display:flex;justify-content:flex-start;gap:8px 18px;flex-wrap:wrap;
+  padding:0;border:0;background:none;
 }

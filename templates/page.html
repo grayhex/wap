@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru" class="{{'cms' if admin_panel else g.skin}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}}{% if not home %} — GPRS club{% endif %}</title>
-<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=16"><script src="/static/main.js?r=11" defer></script>{% if admin_panel %}<script src="/static/admin-theme.js"></script><link rel="stylesheet" href="/static/cms.css?r=18"><script defer src="/static/move-files.js?r=2"></script><script defer src="/static/cms.js?r=17"></script><script defer src="/static/workspace.js?r=1"></script>{% else %}<link rel="stylesheet" href="/static/fonts/web.css"><link rel="stylesheet" href="/static/web.css?r=2">{% endif %}</head>
+<link rel="icon" href="/static/i12.png"><link rel="stylesheet" href="/static/style.css?r=16"><script src="/static/main.js?r=11" defer></script><link rel="stylesheet" href="/static/interface.css?r=1">{% if admin_panel %}<script src="/static/admin-theme.js"></script><link rel="stylesheet" href="/static/cms.css?r=19"><script defer src="/static/move-files.js?r=2"></script><script defer src="/static/cms.js?r=17"></script><script defer src="/static/workspace.js?r=1"></script>{% else %}<link rel="stylesheet" href="/static/fonts/web.css"><link rel="stylesheet" href="/static/web.css?r=3">{% endif %}</head>
 {% macro csrf() %}<input type="hidden" name="csrf" value="{{g.csrf}}">{% endmacro %}
 {% macro logout() %}<form action="{{u('/logout')}}" method="post">{{csrf()}}<button>Выйти</button></form>{% endmacro %}
 {% macro thumb(f) %}
@@ -11,7 +11,7 @@
 {% if note %}<p>{{note}}</p>{% endif %}
 {% for label,href in rows %}
 {% if shelf and loop.index==shelf_start %}<h2>Книги</h2>{% endif %}
-{% set row_index=loop.index %}{% if topics is defined or (game_rows and href in game_rows) %}{% include 'catalog-row.html' %}{% else %}
+{% set row_index=loop.index %}{% if (topics is defined and topics is not none) or (game_rows and href in game_rows) %}{% include 'catalog-row.html' %}{% else %}
 <div><a href="{{href}}">{% if thumbs and href in thumbs %}<img class="thumb jar-icon" src="{{thumbs[href]}}" alt="">{% elif request.path=='/books' and not alphabet %}<img class="rowicon" src="/static/reader.png" alt="">{% elif icons and loop.index<=icons|length %}<img class="rowicon" src="/static/i{{icons[loop.index0]}}.png" alt="">{% endif %}{{label}}</a></div>{% endif %}
 {% endfor %}
 {% endmacro %}
@@ -19,7 +19,7 @@
 <header class="site-header"><div class="site-header-inner">
 <a class="brand{{' original' if not custom_logo}}" href="{{u()}}"><img src="{{ ('/brand/hd.png' if g.skin=='dark' else '/brand/h.png') if custom_logo else '/static/gprs.svg?r=9'}}" alt="GPRS club"></a>
 <nav class="site-nav" aria-label="Основное меню">
-<a href="{{u('/files')}}">Загрузки</a><a href="{{u('/books')}}">Библиотека</a><a href="{{u('/journal')}}">Статьи</a><a href="{{u('/community')}}">Общение</a>
+<a href="{{u('/files')}}">Загрузки</a><a href="{{u('/journal')}}">Статьи</a><a href="{{u('/community')}}">Общение</a>
 </nav><nav class="site-account" aria-label="Аккаунт"><div>
 {% if g.user %}<a href="{{u('/account')}}">{{g.user.name}}</a> | <a class="mail-count" href="{{u('/mail')}}">Письма +{{g.unread}}</a>{% if g.chat %} | <a class="chat-count" href="{{u('/chat')}}">Чат +{{g.new_chat}} · {{g.chat.name|xmltext}}</a>{% endif %}{% else %}<a href="{{u('/login')}}">Вход</a> | <a href="{{u('/register')}}">Регистрация</a>{% endif %}
 </div>
@@ -52,6 +52,7 @@
 {% for c in cats %}
 {{entry(c.id if c.has_icon or c.id<=8 else 28,u('/files',c=c.id),c.name,c.n,c.has_icon,c.id in featured_categories)}}
 {% endfor %}
+{{entry(21,u('/books'),'Библиотека',book_count)}}
 </div>
 </section>
 <section class="home-tools" aria-labelledby="tools-title">
@@ -68,7 +69,7 @@
 <section class="home-panel"><h2>Новости и статьи</h2>
 {% include 'front.html' %}
 {{entry(20,u('/journal'),'Все статьи',counts.articles)}}
-{{entry(21,u('/books'),'Библиотека',counts.books)}}
+
 </section>
 <section class="home-panel"><h2>Общение</h2>
 {% for label,href,n in community %}{{entry([9,10,25,11][loop.index0],href,label,n)}}{% endfor %}
@@ -109,8 +110,10 @@
 {% endif %}
 {% elif admin_panel %}{% include 'admin.html' %}
 {% else %}
-<section class="single {{'reader' if reader}} {{'alphabet' if alphabet}}"><h2>{{title}}</h2>
+<section class="single {{'alphabet' if alphabet}}">
+{% if not book_card %}<h2>{{title}}</h2>{% endif %}
 {% include 'catalog-nav.html' %}
+{% if book_card %}{% include 'book-card.html' %}{% endif %}
 {% if track %}{% include 'track.html' %}{% endif %}
 {% if nokia %}{% include "nokia.html" %}{% endif %}
 {% include 'gallery.html' %}
@@ -127,7 +130,8 @@
 {% elif request.path=='/books' and form %}<form class="book-search" action="/books"><input name="v" type="hidden" value="h"><input type="search" name="q" value="{{request.args.q}}" maxlength="32" aria-label="Автор или название" placeholder="Автор или название"><button>Найти</button></form>
 {% elif form %}<form class="stack{{' send-chat' if chat_path}}" action="{{u(form[2])}}" method="post">{{csrf()}}
 {% for key,label in form[1] %}<label>{{label}}<input type="{{'password' if key=='pw' else 'text'}}" name="{{key}}" required maxlength="{{limit or (48 if key=='msg' and request.path=='/forum' else 120 if key=='msg' else 160)}}"></label>{% endfor %}<button>{{form[0]}}</button></form>{% endif %}
-{% if not chat_path %}{{links()}}{% endif %}{% if music_back %}<a class="entry" href="{{music_back}}">← Назад</a>{% endif %}
+{% if book_card %}<nav class="book-related" aria-label="По библиотеке">{% for label,href in rows %}<a href="{{href}}">{{label}}</a>{% endfor %}</nav>
+{% elif not chat_path %}{{links()}}{% endif %}{% if music_back %}<a class="entry" href="{{music_back}}">← Назад</a>{% endif %}
 {% if own %}<a class="entry" href="{{u('/tools/memo')}}">Заметка для телефона</a><details><summary>Настроить профиль</summary><form action="{{u('/profile')}}" method="post" enctype="multipart/form-data" class="stack profile-editor">{{csrf()}}
 <small>Анкета публичная. Заполняйте только те поля, которыми хотите поделиться.</small>
 {% for key,definition in fields.items() %}<label>{{definition[0]}}<input name="{{key}}" maxlength="{{definition[1]}}" value="{{g.user[key]}}"></label>{% endfor %}

@@ -7,13 +7,13 @@
 {% if java %}<p class="quick"><a href="{{u('/files',c=1)}}">Найти игру</a> · <a href="{{u('/files',c=1,sort='new')}}">Новые игры</a> · <a href="{{u('/files',c=1,sort='top')}}">Топ игр</a></p>{% endif %}
 <p class="sub">{{icon('i28')}}<a accesskey="1" href="{{u('/files')}}">Загрузки <span>[{{total}}]</span></a></p>
 <div class="scene">{% for c in cats %}<div class="line{{' featured' if c.id in featured_categories}}">{{icon('i'~(c.id if c.id<=8 else 28),c.id if c.has_icon else none)}}<a href="{{u('/files',c=c.id)}}">{{c.name|xmltext}}</a> <span>[{{c.n}}]</span></div>{% endfor %}
+{{entry('i21',u('/books'),'Библиотека',book_count,9)}}
 </div><p class="quick">{{icon('i27')}}<a accesskey="2" href="{{u('/search')}}">Поиск</a> · <a accesskey="3" href="{{u('/files',sort='new')}}">Новинки</a> · <a href="{{u('/files',sort='top')}}">Хиты</a></p>
 <p class="sub">{{icon('i26')}}<a accesskey="4" href="{{u('/tools')}}">Сервисы <span>[{{tools_count}}]</span></a></p>
 {% for slug,name in [('logo','Логотипы оператора'),('sms','Счётчик SMS'),('latin','Транслит'),('qr','QR-коды'),('memo','Заметка с ПК')] %}<div class="line">{{icon('i'~(14+loop.index))}}<a href="{{u('/tools/'~slug)}}">{{name}}</a>{% if slug=='logo' %} <span>[{{logo_count}}]</span>{% endif %}</div>{% endfor %}
 <p class="sub">{{icon('i13')}}Полезная информация</p>
 <div class="line">{{icon('i12')}}<a href="{{u('/tools/phones')}}">Каталог телефонов</a> <span>[{{phone_count}}]</span></div>
 <div class="line">{{icon('i20')}}<a href="{{u('/journal')}}">Новости и статьи</a> <span>[{{counts.articles}}]</span></div>
-{{entry('i21',u('/books'),'Библиотека',counts.books,9)}}
 {% if channels %}<p class="sub">{{icon('i14')}}<a href="{{u('/feeds')}}">Ленты <span>[{{channels|sum(attribute=2)}}]</span></a></p>
 {% for kind,name,n in channels %}<div class="line">{{icon({'weather':'i22','news':'i20','stars':'i23','jokes':'i24','bash':'i25'}[kind])}}<a href="{{u('/feeds/'~kind)}}">{{name}}</a> <span>[{{n}}]</span></div>{% endfor %}{% endif %}
 <p class="sub">{{icon('i9')}}Общение</p><div class="club">

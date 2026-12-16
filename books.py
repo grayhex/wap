@@ -1,4 +1,4 @@
-"""Normalise plain text and FictionBook into small, stable reading positions."""
+"""Import plain text and FictionBook for file and Java ME downloads."""
 
 import hashlib
 import os
@@ -21,7 +21,8 @@ def decode(name, raw):
     pair = re.split(r"\s+[-—–]\s+", title, maxsplit=1)
     if len(pair) == 2:
         author, title = pair
-    ext = Path(name).suffix.lower()
+    ext = path.suffix.lower()
+    details = {}
     if ext == ".txt":
         try:
             body = raw.decode(
@@ -35,6 +36,18 @@ def decode(name, raw):
             raise ValueError
         info = root.find("{*}description/{*}title-info")
         if info is not None:
+            annotation = info.find("{*}annotation")
+            details = {
+                "annotation": " ".join("".join(annotation.itertext()).split())[:1100]
+                if annotation is not None
+                else "",
+                "language": " ".join((info.findtext("{*}lang") or "").split())[:24],
+                "year": " ".join(
+                    (
+                        root.findtext("{*}description/{*}publish-info/{*}year") or ""
+                    ).split()
+                )[:12],
+            }
             title = info.findtext("{*}book-title") or title
             author = (
                 ", ".join(
@@ -65,6 +78,7 @@ def decode(name, raw):
         " ".join(title.split())[:70] or "Без названия",
         " ".join(author.split())[:60],
         body,
+        details,
     )
 
 
@@ -88,19 +102,27 @@ def publish_one(db, name, stream, collection=""):
     if len(raw) > LIMIT:
         return "Слишком большая книга · " + name
     try:
-        title, author, body = decode(name, raw)
+        title, author, body, details = decode(name, raw)
     except (ValueError, ParseError, LookupError, OverflowError):
         return "Проверьте файл TXT или FB2 · " + name
     # Commit per book so a long batch doesn't hold the SQLite writer lock.
     with db:
+        digest = hashlib.sha256(body.encode()).hexdigest()
+        is_fb2 = Path(name).suffix.lower() == ".fb2"
         try:
             i = db.execute(
                 "insert into books(title,author,hash,collection) values(?,?,?,?)",
-                (title, author, hashlib.sha256(body.encode()).hexdigest(), collection),
+                (title, author, digest, collection),
             ).lastrowid
         except sqlite3.IntegrityError as error:
             if error.sqlite_errorcode != sqlite3.SQLITE_CONSTRAINT_UNIQUE:
                 raise
+            if is_fb2:
+                existing = db.execute(
+                    "select id from books where hash=?", (digest,)
+                ).fetchone()
+                if existing:
+                    save_source(db, existing[0], raw, details)
             return "Дубликат · " + title
         if collection:
             target = directories.folder(db, directories.parts_of(collection), 0)
@@ -109,7 +131,23 @@ def publish_one(db, name, stream, collection=""):
             "insert into pages values(?,?,?)",
             ((i, n, part) for n, part in enumerate(chunks(body))),
         )
+        if is_fb2:
+            save_source(db, i, raw, details)
     return "Добавлена книга · " + title
+
+
+def save_source(db, i, raw, details):
+    db.execute(
+        """insert into book_sources(book,fb2,annotation,language,year) values(?,?,?,?,?)
+        on conflict(book) do nothing""",
+        (
+            i,
+            raw,
+            details.get("annotation", ""),
+            details.get("language", ""),
+            details.get("year", ""),
+        ),
+    )
 
 
 def publish(db, uploads, collection="", preserve=False):

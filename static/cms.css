@@ -1,5 +1,5 @@
-html:has(.cms-nav),body.admin {background:var(--cms-surface,#fafafc);color:var(--cms-ink,#292937);color-scheme:light}
-body.admin {--bg:white;--panel:white;--rule:#e3e3eb;--link:#6637bb;--strip:#f3effc;max-width:none;padding:0 32px 32px 272px;font:14px/1.45 system-ui,sans-serif}
+html:has(.cms-nav),body.admin {background:var(--ui-bg);color:var(--ui-text)}
+body.admin {--bg:var(--ui-bg);--panel:var(--ui-surface);--rule:var(--ui-rule);--link:var(--ui-link);--strip:var(--ui-raised);--line:var(--ui-rule);--muted:var(--ui-muted);max-width:none;padding:0 32px 32px 272px;font:14px/1.45 var(--ui-font)}
 .admin header,.admin footer,.admin [hidden]{display:none!important}
 .admin .bar {position:sticky;top:0;z-index:5;border-bottom:1px solid var(--rule);min-height:62px}
 .admin h1 {font-size:22px}
@@ -10,15 +10,15 @@ body.admin {--bg:white;--panel:white;--rule:#e3e3eb;--link:#6637bb;--strip:#f3ef
 .cms-nav small {color:var(--cms-accent,#7138b7);font-size:12px}
 .cms-nav>small {display:block;float:none;margin:17px 12px 6px;color:var(--cms-ink,#777683);letter-spacing:1.2px;text-transform:uppercase;font-weight:650;font-size:11px}
 .admin .cms-nav .clubname {padding:0 14px;margin:0 -10px 10px;border-bottom:1px solid var(--rule)}
-.admin section {margin:0 0 16px;padding:24px;border-radius:6px;box-shadow:0 2px 4px #15243408}
+.admin section {margin:0 0 16px;padding:24px;border-radius:var(--ui-radius);box-shadow:0 2px 4px #15243408}
 .admin section h2,.admin .manage>details>summary {font-size:19px;color:var(--cms-ink,#292937);margin:0 0 17px;padding:0 0 15px;border-bottom:1px solid var(--rule)}
 .admin section.manage:has(>details:not([hidden])) {display:block}
 .admin section.manage:not(:has(>details:not([hidden]))) {display:none}
 .admin .manage>details {border:0;padding:0}
 .admin .manage>details>summary {list-style:none}
 .admin .manage>details:not([open])>summary {list-style:disclosure-closed}
-html body.admin button:not(#theme) {background:#7034c6;color:white;border:0;font-weight:600;border-radius:6px;padding:9px 14px}
-html body.admin button:hover {background:#5521a9}
+html body.admin button:not(#theme) {background:var(--ui-action);color:white;border:0;font-weight:600;border-radius:6px;padding:9px 14px}
+html body.admin button:hover {background:var(--ui-hover)}
 .admin section input,.admin section select,.admin section textarea {font:inherit;font-size:14px;background:var(--cms-surface,white);color:var(--cms-ink,#22263a);min-width:0;accent-color:#6954c7}
 .admin .drop {background:var(--cms-surface,#fbf9ff);border:1.5px dashed #ad89dc}
 .admin .studio {display:grid;grid-template-columns:minmax(0,1.55fr) minmax(235px,1fr);gap:24px;align-items:start}
@@ -64,7 +64,7 @@ html body.admin button:hover {background:#5521a9}
 .dash-head,.metrics,.logo-samples{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .dash-head{justify-content:space-between;margin-bottom:22px}
 .admin .dash-head h2{margin:0;border:0;padding:0;font-size:23px;margin-right:auto}
-.admin .dash-head a,.admin .dash-head a:visited{color:#fff;background:#7034c6;padding:9px 14px;border-radius:4px;font-weight:600}
+.admin .dash-head a,.admin .dash-head a:visited{color:#fff;background:var(--ui-action);padding:9px 14px;border-radius:4px;font-weight:600}
 .admin .metrics a,.dash-grid>div{background:var(--cms-surface,white);border:1px solid #dfe1e9;border-radius:6px;min-width:0}
 .admin .metrics a{flex:1;padding:16px 20px;font-size:14px;color:var(--cms-ink,#535970);border-top:3px solid #8653d2}
 .admin .metrics a:nth-child(2){border-top-color:#3a9e97}
@@ -195,7 +195,7 @@ html body.admin button:hover {background:#5521a9}
 #branches div{white-space:nowrap;line-height:2.1}
 #branches div div{padding-left:14px}
 #branches a{padding:4px;color:var(--cms-ink,#314564)}
-#branches a[aria-current]{background:#7034c6;color:white;border-radius:4px}
+#branches a[aria-current]{background:var(--ui-action);color:white;border-radius:4px}
 #tracks>div{display:grid;grid-template-columns:20px 19px minmax(0,1fr) auto;align-items:center;gap:5px;border-bottom:1px solid #e8ebf1;padding:8px;font-size:14px}
 #tracks>div:nth-child(odd){background:var(--cms-surface,#f7f9fc)}
 #tracks>div:has(:checked){background:var(--cms-raised,#e8e4ff)}
@@ -237,7 +237,7 @@ html body.admin button.sub,html body.admin .bar button:not(#theme){
 html body.admin button.sub:hover,html body.admin .bar button:hover{border-color:var(--cms-border,#ad89dc)}
 .admin #finder{display:flex;align-items:center;gap:10px;justify-content:space-between;font-size:13px;min-width:235px}
 .admin kbd{font:12px system-ui;color:var(--cms-ink,#635f73);background:var(--cms-surface,#f4f3f8);padding:2px 6px;border-radius:4px}
-.admin :is(button,input,textarea,select,a,summary):focus-visible{outline:2px solid #9766df;outline-offset:2px}
+.admin :is(button,input,textarea,select,a,summary):focus-visible{outline:2px solid var(--ui-focus);outline-offset:2px}
 .admin button:disabled{opacity:.55;cursor:not-allowed}
 .admin dialog{border:1px solid var(--rule);border-radius:12px;background:var(--cms-surface,white);color:var(--cms-ink,#292937);box-shadow:0 14px 50px #27103c18;width:min(92vw,540px)}
 .admin dialog::backdrop{background:#211c3e55}
@@ -437,24 +437,20 @@ html body.admin .move-row:not(#theme){font:inherit;padding:4px 6px}
 .admin .category-form :is(p,h3) {margin:0}
 
 html.cms[data-cms-theme="dark"] {
-  --cms-surface:#242126;
-  --cms-raised:#2b262e;
-  --cms-selected:#302837;
-  --cms-ink:#ded4dc;
-  --cms-accent:#f3ae94;
-  --cms-border:#49404d;
-  background:#18161a; color-scheme:dark;
+  --cms-surface:var(--ui-surface);
+  --cms-raised:var(--ui-raised);
+  --cms-selected:var(--ui-raised);
+  --cms-ink:var(--ui-text);
+  --cms-accent:var(--ui-link);
+  --cms-border:var(--ui-rule);
 }
 html.cms[data-cms-theme="dark"] body.admin {
-  color-scheme:dark; background:#18161a; color:#efe8ee;
-  --bg:#18161a; --panel:#242126; --strip:#302837; --row:#29252b;
-  --rule:#49404d; --line:#49404d; --link:#d6b4ff; --muted:#c3b6c3;
-  --text:#efe8ee; --visited:#d6b4ff;
+  --row:var(--ui-surface); --text:var(--ui-text); --visited:var(--ui-link);
 }
 html.cms[data-cms-theme="dark"] .admin .cms-nav {scrollbar-color:#6f5d72 transparent}
 html.cms[data-cms-theme="dark"] .admin .cms-nav a.active {box-shadow:inset 3px 0 #bb91f4}
 html.cms[data-cms-theme="dark"] .admin :is(input,select,textarea) {
-  background:#242126;color:#efe8ee;border-color:#655768;
+  background:var(--ui-surface);color:var(--ui-text);border-color:var(--ui-rule);
 }
 html.cms[data-cms-theme="dark"] .admin .clubname img {filter:brightness(0) invert(.86)}
 @media(max-width:420px) {
